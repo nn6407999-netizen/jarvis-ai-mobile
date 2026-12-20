@@ -151,13 +151,13 @@
         <button id="speak-btn" type="button">🎙 SPEAK</button>
       </div>
       <div class="chat-box" id="chat-box">
-        <div class="msg jarvis">JARVIS: నమస్కారం నరేష్! ఏ పాట లేదా హీరో పేరు చెబితే డైరెక్ట్‌గా యూట్యూబ్‌లో ఓపెన్ చేస్తాను.</div>
+        <div class="msg jarvis">JARVIS: నమస్కారం నరేష్! పాట లేదా హీరో పేరు చెబితే డైరెక్ట్‌గా యూట్యూబ్‌లో ఓపెన్ చేస్తాను.</div>
       </div>
     </div>
 
     <div class="input-bar">
       <button id="mic-btn" type="button" title="Voice Command">🎤</button>
-      <input type="text" id="user-input" placeholder="Play NTR songs / Ask JARVIS..." />
+      <input type="text" id="user-input" placeholder="Open YouTube telugu songs play..." />
       <button id="send-btn" type="button">SEND</button>
     </div>
 
@@ -204,14 +204,10 @@
 
     function cleanText(text) {
       return (text || "")
-        .replace(/```[\s\S]*?```/g, "")
-        .replace(/\*\*\*/g, "")
-        .replace(/\*\*/g, "")
-        .replace(/^\s*\*\s+/gm, "• ")
-        .replace(/\*/g, "")
-        .replace(/#{1,6}\s*/g, "")
-        .replace(/^\s*-{3,}\s*$/gm, "")
-        .replace(/---+/g, "")
+        .replace(/[`]/g, "")
+        .replace(/\x2a+/g, "")
+        .replace(/\x23+/g, "")
+        .replace(/\x2d{3,}/g, "")
         .replace(/\n{3,}/g, "\n\n")
         .trim();
     }
@@ -312,10 +308,13 @@
       speak(text);
     }
 
-    function openYouTubeSearch(query) {
-      const cleanQuery = query.trim();
-      const ytUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(cleanQuery)}`;
-      window.open(ytUrl, "_blank", "noopener");
+    function openYouTubeDirect(query) {
+      const cleanQuery = (query || "telugu songs").trim();
+      const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(cleanQuery)}`;
+      const opened = window.open(url, "_blank", "noopener");
+      if (!opened) {
+        window.location.href = url;
+      }
     }
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -379,8 +378,8 @@
 
     function openAppInstant(cmd, rawText) {
       if (cmd.includes("youtube") || rawText.includes("యూట్యూబ్")) {
-        window.open("https://www.youtube.com/", "_blank", "noopener");
-        return currentLang === "te" ? `${USER_NAME_TE}, యూట్యూబ్ ఓపెన్ చేస్తున్నాను!` : `Opening YouTube, ${USER_NAME_EN}!`;
+        openYouTubeDirect("telugu songs");
+        return currentLang === "te" ? `${USER_NAME_TE}, యూట్యూబ్‌లో తెలుగు పాటలు ఓపెన్ చేస్తున్నాను.` : `Opening YouTube Telugu songs, ${USER_NAME_EN}.`;
       }
       const apps = {
         whatsapp: "https://wa.me/",
@@ -393,7 +392,7 @@
       for (const k in apps) {
         if (cmd.includes(k)) {
           window.open(apps[k], "_blank", "noopener");
-          return currentLang === "te" ? `${USER_NAME_TE}, ${k} ఓపెన్ చేస్తున్నాను!` : `Opening ${k}, ${USER_NAME_EN}!`;
+          return currentLang === "te" ? `${USER_NAME_TE}, ${k} ఓపెన్ చేస్తున్నాను.` : `Opening ${k}, ${USER_NAME_EN}.`;
         }
       }
       return null;
@@ -412,8 +411,8 @@
           || prompt.includes("వివరించు") || prompt.includes("వివరంగా") || prompt.includes("పూర్తిగా");
 
         const noMarkdownRule = currentLang === "te"
-          ? " ***, **, *, ###, --- లాంటి మార్క్‌డౌన్ సింబల్స్ అస్సలు వాడకు. "
-          : " Do NOT use markdown symbols like ***, **, *, ###, or ---. ";
+          ? " ఎటువంటి స్టార్, హ్యాష్, లేదా డ్యాష్ సింబల్స్ వాడకుండా సాదా తెలుగు టెక్స్ట్ మరియు నంబర్లతో మాత్రమే సమాధానం ఇవ్వు. "
+          : " Use plain text and numbers only. Do not use stars, hashes, or horizontal dashes. ";
 
         const instruction = wantsDetailed
           ? (currentLang === "te"
@@ -451,7 +450,6 @@
       addMessage("user", text);
       userInput.value = "";
 
-      // Stop voice
       if (["stop", "stop song", "stop music", "pause", "ఆపు", "పాట ఆపు"].includes(cmd)) {
         if ("speechSynthesis" in window) window.speechSynthesis.cancel();
         if (recognition && isListening) {
@@ -461,13 +459,15 @@
         return respond(currentLang === "te" ? `${USER_NAME_TE}, ఆపేశాను.` : `Stopped, ${USER_NAME_EN}.`);
       }
 
-      // Clean direct YouTube song/hero opener (handles "play ntr songs", "open youtube play ntr songs", "allu arjun songs")
-      if (
-        cmd.includes("play ") ||
-        cmd.includes("song") ||
-        text.includes("ప్లే") ||
-        text.includes("పాట")
-      ) {
+      const isMediaRequest =
+        (cmd.includes("youtube") && (cmd.includes("play") || cmd.includes("song") || cmd.includes("songs"))) ||
+        cmd.startsWith("play ") ||
+        cmd.endsWith(" songs") ||
+        cmd.endsWith(" song") ||
+        text.includes("పాటలు") ||
+        text.includes("ప్లే చేయి");
+
+      if (isMediaRequest) {
         let query = text
           .replace(/open\s+youtube/gi, "")
           .replace(/on\s+youtube/gi, "")
@@ -478,12 +478,12 @@
           .replace(/ప్లే\s*చేయి|ప్లే/g, "")
           .trim();
 
-        if (!query) query = "latest telugu songs";
-        openYouTubeSearch(query);
+        if (!query) query = "telugu songs";
+        openYouTubeDirect(query);
         return respond(
           currentLang === "te"
-            ? `${USER_NAME_TE}, యూట్యూబ్‌లో ${query} ఓపెన్ చేస్తున్నాను!`
-            : `Opening ${query} in YouTube, ${USER_NAME_EN}!`
+            ? `${USER_NAME_TE}, యూట్యూబ్‌లో ${query} ఓపెన్ చేస్తున్నాను.`
+            : `Opening ${query} in YouTube, ${USER_NAME_EN}.`
         );
       }
 
