@@ -70,10 +70,10 @@
     }
     #speak-btn.active { background: var(--green); color: #011006; }
     .chat-box {
-      height: 170px; overflow-y: auto; padding: 10px;
-      display: flex; flex-direction: column; gap: 8px; font-size: 0.82rem;
+      height: 220px; overflow-y: auto; padding: 10px;
+      display: flex; flex-direction: column; gap: 8px; font-size: 0.82rem; white-space: pre-line;
     }
-    .msg { line-height: 1.4; word-wrap: break-word; }
+    .msg { line-height: 1.45; word-wrap: break-word; }
     .msg.user { color: #d8ffe5; text-align: right; }
     .msg.jarvis { color: var(--green); text-align: left; }
     .input-bar { display: flex; gap: 8px; }
@@ -287,7 +287,8 @@
     function speak(text) {
       if (!("speechSynthesis" in window)) return;
       window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
+      const spokenText = text.length > 600 ? text.slice(0, 600) : text;
+      const utter = new SpeechSynthesisUtterance(spokenText);
       const voices = window.speechSynthesis.getVoices() || [];
       if (currentLang === "te") {
         const teVoice = voices.find(v => (v.lang || "").toLowerCase().startsWith("te"));
@@ -441,9 +442,27 @@
       }
       try {
         coreStatus.textContent = currentLang === "te" ? "ఆలోచిస్తున్నాను..." : "THINKING...";
-        const langInstruction = currentLang === "te"
-          ? "Reply naturally in clear Telugu like JARVIS: "
-          : "Reply concisely like JARVIS: ";
+
+        const pLower = prompt.toLowerCase();
+        const wantsDetailed =
+          pLower.includes("explain") ||
+          pLower.includes("detail") ||
+          pLower.includes("elaborate") ||
+          pLower.includes("full") ||
+          pLower.includes("guide") ||
+          pLower.includes("tutorial") ||
+          prompt.includes("వివరించు") ||
+          prompt.includes("వివరంగా") ||
+          prompt.includes("పూర్తిగా");
+
+        const instruction = wantsDetailed
+          ? (currentLang === "te"
+              ? "జార్విస్ లాగా స్పష్టంగా, వివరంగా తెలుగులో వివరించండి. ముఖ్యమైన అంశాలను పాయింట్లుగా, ఉదాహరణలతో పూర్తిగా ఇవ్వండి: "
+              : "Explain thoroughly and clearly like JARVIS with headings, bullet points, and examples: ")
+          : (currentLang === "te"
+              ? "జార్విస్ లాగా స్పష్టమైన తెలుగులో సమాధానం ఇవ్వండి: "
+              : "Reply clearly and concisely like JARVIS: ");
+
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
           {
@@ -452,11 +471,16 @@
             body: JSON.stringify({
               contents: [{
                 role: "user",
-                parts: [{ text: `${langInstruction}${prompt}` }]
-              }]
+                parts: [{ text: `${instruction}${prompt}` }]
+              }],
+              generationConfig: {
+                maxOutputTokens: wantsDetailed ? 1400 : 350,
+                temperature: 0.7
+              }
             })
           }
         );
+
         const data = await res.json();
         syncLangUI();
 
