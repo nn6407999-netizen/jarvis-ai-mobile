@@ -1,1 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>J.A.R.V.I.S Mobile Edition</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- API Key Setup Modal -->
+  <div id="api-modal" class="modal">
+    <div class="modal-box">
+      <h2>JARVIS SECURITY ACCESS</h2>
+      <p>Enter your Gemini API Key (saved only in your browser):</p>
+      <input type="password" id="api-key-input" placeholder="AIza..." />
+      <div class="modal-actions">
+        <button id="save-api-btn">ACTIVATE</button>
+        <button id="skip-api-btn" class="secondary">SKIP (OFFLINE SKILLS)</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="jarvis-container">
+    <header>
+      <h1 class="title">J.A.R.V.I.S</h1>
+      <p class="subtitle">MOBILE EDITION</p>
+    </header>
+
+    <!-- Glowing Green Core -->
+    <div class="core-section">
+      <div class="core-ring outer" id="core-ring">
+        <div class="core-ring middle">
+          <div class="core-dot"></div>
+        </div>
+      </div>
+      <p class="core-label" id="core-status">CORE ACTIVE</p>
+    </div>
+
+    <!-- System Status Box -->
+    <div class="status-box">
+      <h3>SYSTEM STATUS</h3>
+      <div class="status-row">
+        <span>AI CORE</span>
+        <span id="status-ai" class="status-ok">● ONLINE</span>
+      </div>
+      <div class="status-row">
+        <span>NETWORK</span>
+        <span id="status-net" class="status-ok">● ONLINE</span>
+      </div>
+      <div class="status-row">
+        <span>VOICE</span>
+        <span id="status-voice" class="status-ok">● READY</span>
+      </div>
+      <div class="status-row">
+        <span>MEMORY</span>
+        <span id="status-mem" class="status-ok">● READY</span>
+      </div>
+    </div>
+
+    <!-- Chat Output -->
+    <div class="chat-box" id="chat-box">
+      <div class="msg jarvis">JARVIS: System online. Say "help" to see all 15 skills.</div>
+    </div>
+
+    <!-- Input Bar -->
+    <div class="input-bar">
+      <button id="mic-btn" title="Voice Command">🎤</button>
+      <input type="text" id="user-input" placeholder="Ask JARVIS..." />
+      <button id="send-btn">SEND</button>
+    </div>
+
+    <div class="footer-tools">
+      <button id="change-key-btn">CHANGE API KEY</button>
+      <button id="clear-chat-btn">CLEAR LOG</button>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
 
