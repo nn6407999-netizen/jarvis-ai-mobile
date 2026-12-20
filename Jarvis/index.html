@@ -202,6 +202,20 @@
 
     let isListening = false;
 
+    function cleanText(text) {
+      return (text || "")
+        .replace(/```[\s\S]*?```/g, "")
+        .replace(/\*\*\*/g, "")
+        .replace(/\*\*/g, "")
+        .replace(/^\s*\*\s+/gm, "• ")
+        .replace(/\*/g, "")
+        .replace(/#{1,6}\s*/g, "")
+        .replace(/^\s*-{3,}\s*$/gm, "")
+        .replace(/---+/g, "")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+    }
+
     function syncLangUI() {
       langBtn.textContent = currentLang === "te" ? "LANG: TE" : "LANG: EN";
       langBtn.classList.toggle("active-lang", currentLang === "te");
@@ -281,7 +295,8 @@
     function addMessage(sender, text) {
       const div = document.createElement("div");
       div.className = `msg ${sender}`;
-      div.textContent = sender === "user" ? `${USER_NAME_EN.toUpperCase()}: ${text}` : `JARVIS: ${text}`;
+      const finalOutput = sender === "jarvis" ? cleanText(text) : text;
+      div.textContent = sender === "user" ? `${USER_NAME_EN.toUpperCase()}: ${finalOutput}` : `JARVIS: ${finalOutput}`;
       chatBox.appendChild(div);
       chatBox.scrollTop = chatBox.scrollHeight;
     }
@@ -289,7 +304,8 @@
     function speak(text) {
       if (!("speechSynthesis" in window)) return;
       window.speechSynthesis.cancel();
-      const spokenText = text.length > 600 ? text.slice(0, 600) : text;
+      const cleaned = cleanText(text);
+      const spokenText = cleaned.length > 600 ? cleaned.slice(0, 600) : cleaned;
       const utter = new SpeechSynthesisUtterance(spokenText);
       const voices = window.speechSynthesis.getVoices() || [];
       if (currentLang === "te") {
@@ -418,7 +434,6 @@
     }
 
     function openAppInstant(cmd, rawText) {
-      // Fast instant YouTube launch
       if (cmd.includes("youtube") || rawText.includes("యూట్యూబ్")) {
         window.open("https://m.youtube.com", "_blank", "noopener");
         return currentLang === "te"
@@ -465,13 +480,18 @@
           prompt.includes("వివరంగా") ||
           prompt.includes("పూర్తిగా");
 
+        const noMarkdownRule =
+          currentLang === "te"
+            ? " ***, **, *, ###, --- లాంటి మార్క్‌డౌన్ సింబల్స్ అస్సలు వాడకు. సాదా టెక్స్ట్ మరియు నంబర్లతో స్పష్టంగా రాయి. "
+            : " Do NOT use markdown symbols like ***, **, *, ###, or ---. Use plain text and numbers only. ";
+
         const instruction = wantsDetailed
           ? (currentLang === "te"
-              ? `నీవు జార్విస్ AI. యూజర్ పేరు ${USER_NAME_TE}. ఎప్పుడూ సర్/మేడమ్ అని పిలవకు, '${USER_NAME_TE}' అని మాత్రమే పిలువు. స్పష్టంగా, వివరంగా తెలుగులో పాయింట్లు మరియు ఉదాహరణలతో వివరించు: `
-              : `You are JARVIS. The user's name is ${USER_NAME_EN}. Never say sir/madam; always address them as ${USER_NAME_EN}. Explain thoroughly with bullet points and examples: `)
+              ? `నీవు జార్విస్ AI. యూజర్ పేరు ${USER_NAME_TE}. ఎప్పుడూ సర్/మేడమ్ అని పిలవకు, '${USER_NAME_TE}' అని మాత్రమే పిలువు.${noMarkdownRule}వివరంగా తెలుగులో ఉదాహరణలతో వివరించు: `
+              : `You are JARVIS. The user's name is ${USER_NAME_EN}. Never say sir/madam; always address them as ${USER_NAME_EN}.${noMarkdownRule}Explain thoroughly with examples: `)
           : (currentLang === "te"
-              ? `నీవు జార్విస్ AI. యూజర్ పేరు ${USER_NAME_TE}. ఎప్పుడూ సర్/మేడమ్ అని పిలవకు, '${USER_NAME_TE}' అని మాత్రమే పిలువు. స్పష్టమైన తెలుగులో సమాధానం ఇవ్వు: `
-              : `You are JARVIS. The user's name is ${USER_NAME_EN}. Never say sir/madam; always address them as ${USER_NAME_EN}. Reply clearly and concisely: `);
+              ? `నీవు జార్విస్ AI. యూజర్ పేరు ${USER_NAME_TE}. ఎప్పుడూ సర్/మేడమ్ అని పిలవకు, '${USER_NAME_TE}' అని మాత్రమే పిలువు.${noMarkdownRule}స్పష్టమైన తెలుగులో సమాధానం ఇవ్వు: `
+              : `You are JARVIS. The user's name is ${USER_NAME_EN}. Never say sir/madam; always address them as ${USER_NAME_EN}.${noMarkdownRule}Reply clearly and concisely: `);
 
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
@@ -510,7 +530,6 @@
       addMessage("user", text);
       userInput.value = "";
 
-      // Instant greeting
       if (["hi", "hello", "hlo", "hey", "నమస్కారం", "హలో", "హాయ్"].includes(cmd)) {
         return respond(
           currentLang === "te"
@@ -519,7 +538,6 @@
         );
       }
 
-      // Fast YouTube / App opening (even without "open" prefix)
       if (
         (cmd.includes("open") || text.includes("ఓపెన్")) &&
         (cmd.includes("youtube") || text.includes("యూట్యూబ్") || cmd.includes("whatsapp") || cmd.includes("instagram") || cmd.includes("maps") || cmd.includes("phone") || cmd.includes("dialer") || cmd.includes("gmail"))
