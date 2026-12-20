@@ -300,24 +300,41 @@
       return null;
     }
 
+    async function callModel(modelName, prompt) {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: `Reply concisely like JARVIS: ${prompt}` }] }]
+          })
+        }
+      );
+      return await res.json();
+    }
+
     async function askGemini(prompt) {
       if (!GEMINI_API_KEY) return "Please set your API key using CHANGE API KEY.";
       try {
         coreStatus.textContent = "THINKING...";
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ contents: [{ parts: [{ text: `Reply concisely like JARVIS: ${prompt}` }] }] })
-          }
-        );
-        const data = await res.json();
+        let data = await callModel("gemini-2.5-flash", prompt);
+
+        if (data.error && (data.error.message || "").toLowerCase().includes("not found")) {
+          data = await callModel("gemini-2.0-flash", prompt);
+        }
+
         coreStatus.textContent = "CORE ACTIVE";
-        return data?.candidates?.[0]?.content?.parts?.[0]?.text || "No response from AI core.";
-      } catch {
+
+        if (data.error) {
+          return `API Error: ${data.error.message}`;
+        }
+
+        const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        return reply || `Empty response. Raw: ${JSON.stringify(data).slice(0, 120)}`;
+      } catch (err) {
         coreStatus.textContent = "CORE ACTIVE";
-        return "AI core connection failed.";
+        return `Connection Error: ${err.message}`;
       }
     }
 
