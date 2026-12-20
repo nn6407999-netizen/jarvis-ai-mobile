@@ -71,6 +71,19 @@
     .msg { line-height: 1.45; word-wrap: break-word; }
     .msg.user { color: #d8ffe5; text-align: right; }
     .msg.jarvis { color: var(--green); text-align: left; }
+    .draft-box {
+      background: #030e07; border: 1px solid #18472b; padding: 8px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .draft-row { display: flex; gap: 6px; }
+    .draft-box input, .draft-box textarea {
+      width: 100%; background: #010502; border: 1px solid #1b4d2e; color: var(--green);
+      padding: 6px 8px; font-size: 0.78rem; outline: none; resize: vertical;
+    }
+    .draft-actions { display: flex; gap: 6px; }
+    .draft-actions button {
+      flex: 1; background: var(--panel); color: var(--green); border: 1px solid var(--green-dim);
+      padding: 6px; font-size: 0.7rem; cursor: pointer;
+    }
     .input-bar { display: flex; gap: 8px; }
     #user-input {
       flex: 1; background: #010502; border: 1px solid var(--green-dim); color: var(--green);
@@ -118,7 +131,7 @@
   <div class="jarvis-container">
     <header>
       <h1 class="title">J.A.R.V.I.S</h1>
-      <p class="subtitle">MOBILE EDITION</p>
+      <p class="subtitle">NARESH AGENT EDITION</p>
     </header>
 
     <div class="core-section">
@@ -132,17 +145,33 @@
 
     <div class="status-box">
       <h3>SYSTEM STATUS</h3>
+      <div class="status-row"><span>AGENT</span><span class="status-ok">● NARESH</span></div>
+      <div class="status-row"><span>VOICE</span><span id="status-voice" class="status-ok">● MALE</span></div>
       <div class="status-row"><span>AI CORE</span><span id="status-ai" class="status-ok">● ONLINE</span></div>
       <div class="status-row"><span>NETWORK</span><span id="status-net" class="status-ok">● ONLINE</span></div>
-      <div class="status-row"><span>VOICE</span><span id="status-voice" class="status-ok">● READY</span></div>
       <div class="status-row"><span>MEMORY</span><span id="status-mem" class="status-ok">● READY</span></div>
     </div>
 
     <div class="output-wrap">
       <div class="output-bar">
         <span>OUTPUT</span>
+        <span id="voice-name">MALE TTS</span>
       </div>
       <div class="chat-box" id="chat-box"></div>
+    </div>
+
+    <div class="draft-box">
+      <div class="draft-row">
+        <input type="email" id="email-to" placeholder="To email..." />
+        <input type="text" id="email-subject" placeholder="Subject..." />
+      </div>
+      <textarea id="draft-text" rows="2" placeholder="Typed / Email draft text..."></textarea>
+      <div class="draft-actions">
+        <button id="copy-draft-btn" type="button">COPY</button>
+        <button id="send-email-btn" type="button">OPEN MAIL</button>
+        <button id="pick-file-btn" type="button">FILE</button>
+      </div>
+      <input type="file" id="file-picker" style="display:none;" />
     </div>
 
     <div class="input-bar">
