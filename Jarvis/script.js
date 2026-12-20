@@ -37,6 +37,32 @@ let restartTimer = null;
 let lastDraftText = "";
 let lastEmailTo = "";
 
+function hasTeluguScript(text) {
+  return /[\u0C00-\u0C7F]/.test(text || "");
+}
+
+function resolveReplyLang(prompt) {
+  if (hasTeluguScript(prompt)) return "te";
+  const asciiOnlyMathOrEn = /^[0-9+\-*/÷×=().?!,\sA-Za-z]+$/.test((prompt || "").trim());
+  if (asciiOnlyMathOrEn && currentLang === "en") return "en";
+  if (/^[0-9+\-*/÷×=().?!,\s]+$/.test((prompt || "").trim())) return currentLang;
+  if (/[A-Za-z]{3,}/.test(prompt || "") && !hasTeluguScript(prompt)) return "en";
+  return currentLang;
+}
+
+function isMathQuery(prompt) {
+  return /[0-9]\s*[+\-*/÷×^=]|[÷×]|calculate|solve|equation|fraction|percentage|లెక్క|గణితం|సమాధానం/i.test(prompt || "");
+}
+
+function normalizeMathExpression(expr) {
+  return (expr || "")
+    .replace(/÷/g, "/")
+    .replace(/×/g, "*")
+    .replace(/=\s*\??$/g, "")
+    .replace(/[+\-*/]\s*$/g, "")
+    .trim();
+}
+
 function cleanText(text) {
   return (text || "")
     .replace(/\x2a+/g, "")
@@ -241,7 +267,7 @@ function addMessage(sender, text) {
   chatBox.scrollTop = chatBox.scrollHeight;
 }
 
-function speak(text) {
+function speak(text, replyLang = currentLang) {
   if (!("speechSynthesis" in window)) {
     scheduleRestart(400);
     return;
@@ -254,12 +280,12 @@ function speak(text) {
   const spokenText = cleaned.length > 700 ? cleaned.slice(0, 700) : cleaned;
   const utter = new SpeechSynthesisUtterance(spokenText);
 
-  const maleVoice = pickMaleVoice(currentLang === "te" ? "te" : "en");
+  const maleVoice = pickMaleVoice(replyLang === "te" ? "te" : "en");
   if (maleVoice) {
     utter.voice = maleVoice;
     if (voiceNameEl) voiceNameEl.textContent = `MALE: ${maleVoice.name.slice(0, 14)}`;
   }
-  utter.lang = currentLang === "te" ? "te-IN" : "en-IN";
+  utter.lang = replyLang === "te" ? "te-IN" : "en-IN";
   utter.rate = 0.98;
   utter.pitch = 0.72;
   isSpeaking = true;
@@ -270,9 +296,9 @@ function speak(text) {
   window.speechSynthesis.speak(utter);
 }
 
-function respond(text) {
+function respond(text, replyLang = currentLang) {
   addMessage("jarvis", text);
-  speak(text);
+  speak(text, replyLang);
 }
 
 function greetAndListen() {
@@ -282,7 +308,7 @@ function greetAndListen() {
     ? `నమస్కారం ${USER_NAME_TE}, నేను మీ ఏజెంట్‌ను. ఏదైనా ఓపెన్ చేయమంటే చేస్తాను, పూర్తి సమాచారం మరియు కోడ్ ఇస్తాను.`
     : `Hello ${USER_NAME_EN}, I am your agent. Ready to open apps, give detailed answers, and write complete code.`;
   addMessage("jarvis", msg);
-  speak(msg);
+  speak(msg, currentLang);
 }
 
 window.addEventListener("load", () => setTimeout(greetAndListen, 300));
@@ -303,7 +329,7 @@ filePickerEl.addEventListener("change", () => {
   if (!f) return;
   const url = URL.createObjectURL(f);
   window.open(url, "_blank", "noopener");
-  respond(`${USER_NAME_TE}, ${f.name} ఫైల్ ఓపెన్ చేశాను.`);
+  respond(`${USER_NAME_TE}, ${f.name} ఫైల్ ఓపెన్ చేశాను.`, "te");
 });
 
 function openMobileApp(target) {
@@ -348,7 +374,7 @@ langBtn.addEventListener("click", () => {
   currentLang = currentLang === "te" ? "en" : "te";
   try { localStorage.setItem("jarvis_lang", currentLang); } catch {}
   syncLangUI();
-  respond(currentLang === "te" ? `నమస్కారం ${USER_NAME_TE}, తెలుగు మేల్ వాయిస్ యాక్టివ్.` : `Hello ${USER_NAME_EN}, English male voice active.`);
+  respond(currentLang === "te" ? `నమస్కారం ${USER_NAME_TE}, తెలుగు మేల్ వాయిస్ యాక్టివ్.` : `Hello ${USER_NAME_EN}, English male voice active.`, currentLang);
 });
 
 saveApiBtn.addEventListener("click", () => {
@@ -358,38 +384,50 @@ saveApiBtn.addEventListener("click", () => {
   try { localStorage.setItem("jarvis_api_key", key); } catch {}
   closeModal();
   updateStatus();
-  respond(currentLang === "te" ? `నమస్కారం ${USER_NAME_TE}, ఏపీఐ కీ సేవ్ అయింది.` : `Hello ${USER_NAME_EN}, API Key saved.`);
+  respond(currentLang === "te" ? `నమస్కారం ${USER_NAME_TE}, ఏపీఐ కీ సేవ్ అయింది.` : `Hello ${USER_NAME_EN}, API Key saved.`, currentLang);
 });
 
 skipApiBtn.addEventListener("click", () => {
   closeModal();
   updateStatus();
-  respond(currentLang === "te" ? `${USER_NAME_TE}, ఆఫ్‌లైన్ స్కిల్స్ మోడ్.` : `${USER_NAME_EN}, offline skills mode.`);
+  respond(currentLang === "te" ? `${USER_NAME_TE}, ఆఫ్‌లైన్ స్కిల్స్ మోడ్.` : `${USER_NAME_EN}, offline skills mode.`, currentLang);
 });
 
 changeKeyBtn.addEventListener("click", () => { apiKeyInput.value = GEMINI_API_KEY; openModal(); });
 clearChatBtn.addEventListener("click", () => { chatBox.innerHTML = ""; });
 
 async function askGemini(prompt) {
+  const replyLang = resolveReplyLang(prompt);
   if (!GEMINI_API_KEY) {
-    return currentLang === "te"
-      ? `${USER_NAME_TE}, దయచేసి CHANGE API KEY ద్వారా మీ Gemini API key ఇవ్వండి.`
-      : `${USER_NAME_EN}, please set your API key using CHANGE API KEY.`;
+    return {
+      text: replyLang === "te"
+        ? `${USER_NAME_TE}, దయచేసి CHANGE API KEY ద్వారా మీ Gemini API key ఇవ్వండి.`
+        : `${USER_NAME_EN}, please set your API key using CHANGE API KEY.`,
+      lang: replyLang
+    };
   }
   try {
-    coreStatus.textContent = currentLang === "te" ? "ఆలోచిస్తున్నాను..." : "THINKING...";
+    coreStatus.textContent = replyLang === "te" ? "ఆలోచిస్తున్నాను..." : "THINKING...";
     const pLower = prompt.toLowerCase();
     const wantsCode = pLower.includes("code") || pLower.includes("script") || pLower.includes("create") || prompt.includes("కోడ్");
+    const mathMode = isMathQuery(prompt);
+    const cleanedExpr = normalizeMathExpression(prompt);
 
     const noMarkdownRule = wantsCode
       ? " Put code inside fenced code blocks (```language ... ```). Outside code blocks, do not use stars, hashes, or dashes. "
-      : (currentLang === "te"
-          ? " ఎటువంటి స్టార్, హ్యాష్, లేదా డ్యాష్ సింబల్స్ వాడకుండా సాదా తెలుగు టెక్స్ట్ మరియు నంబర్లతో మాత్రమే సమాధానం ఇవ్వు. "
+      : (replyLang === "te"
+          ? " ఎటువంటి స్టార్, హ్యాష్, లేదా డ్యాష్ సింబల్స్ వాడకుండా సాదా తెలుగు టెక్స్ట్ మరియు అంకెలతో మాత్రమే సమాధానం ఇవ్వు. "
           : " Use plain text and numbers only. Do not use stars, hashes, or horizontal dashes. ");
 
-    const instruction = currentLang === "te"
-      ? `నీవు ${USER_NAME_TE} యొక్క వ్యక్తిగత AI ఏజెంట్ జార్విస్. ఎప్పుడూ సర్/మేడమ్ అని పిలవకు, '${USER_NAME_TE}' అని మాత్రమే పిలువు.${noMarkdownRule}ప్రతి ప్రశ్నకు పూర్తి, వివరమైన సమాధానం, దశలు, ఉదాహరణలు ఇవ్వు. కోడ్ అడిగితే పూర్తిగా పనిచేసే కోడ్ మరియు Linux/Termux ఇన్‌స్టాల్ కమాండ్స్ ఇవ్వు: `
-      : `You are ${USER_NAME_EN}'s personal AI agent JARVIS. Never say sir/madam.${noMarkdownRule}Give comprehensive, detailed answers with steps and examples. If code is requested, provide full working code and Linux/Termux install commands: `;
+    const mathRule = mathMode
+      ? (replyLang === "te"
+          ? ` గణిత నియమం: అసంపూర్ణ చిహ్నం (ఉదాహరణకు చివర ×= ఉంటే) గురించి స్పష్టంగా చెప్పి, '${cleanedExpr}' ను BODMAS ప్రకారం ప్రతి దశలో కచ్చితంగా లెక్కించు. తుది భిన్నం మరియు దశాంశ విలువను ప్రతిసారి సరిచూసి తప్పులేకుండా రాయి. `
+          : ` Math rule: Note any trailing incomplete operator (like trailing ×=), evaluate '${cleanedExpr}' strictly by BODMAS/PEMDAS step by step, and verify the exact fraction and repeating decimal before writing the final answer. `)
+      : "";
+
+    const instruction = replyLang === "te"
+      ? `నీవు ${USER_NAME_TE} యొక్క వ్యక్తిగత AI ఏజెంట్ జార్విస్. ఎప్పుడూ సర్/మేడమ్ అని పిలవకు, '${USER_NAME_TE}' అని మాత్రమే పిలువు. తప్పనిసరిగా పూర్తిగా తెలుగులో మాత్రమే సమాధానం ఇవ్వు.${noMarkdownRule}${mathRule}ప్రతి ప్రశ్నకు స్పష్టమైన దశలు మరియు ఉదాహరణలతో సమాధానం ఇవ్వు: `
+      : `You are ${USER_NAME_EN}'s personal AI agent JARVIS. Never say sir/madam. Reply strictly in English.${noMarkdownRule}${mathRule}Give clear step-by-step answers with examples: `;
 
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
@@ -398,17 +436,18 @@ async function askGemini(prompt) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: `${instruction}${prompt}` }] }],
-          generationConfig: { maxOutputTokens: 4096, temperature: 0.7 }
+          generationConfig: { maxOutputTokens: 4096, temperature: mathMode ? 0.2 : 0.7 }
         })
       }
     );
     const data = await res.json();
     syncLangUI();
-    if (data.error) return `API Error: ${data.error.message}`;
-    return data?.candidates?.[0]?.content?.parts?.[0]?.text || (currentLang === "te" ? "AI నుండి సమాధానం రాలేదు." : "No response from AI core.");
+    if (data.error) return { text: `API Error: ${data.error.message}`, lang: replyLang };
+    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || (replyLang === "te" ? "AI నుండి సమాధానం రాలేదు." : "No response from AI core.");
+    return { text: reply, lang: replyLang };
   } catch (err) {
     syncLangUI();
-    return `Connection Error: ${err.message}`;
+    return { text: `Connection Error: ${err.message}`, lang: replyLang };
   }
 }
 
@@ -416,6 +455,7 @@ async function handleCommand(raw) {
   const text = raw.trim();
   if (!text) return;
   const cmd = text.toLowerCase();
+  const replyLang = resolveReplyLang(text);
   addMessage("user", text);
   userInput.value = "";
 
@@ -423,14 +463,14 @@ async function handleCommand(raw) {
     isSpeaking = false;
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     stopAutoListen();
-    return respond(currentLang === "te" ? `${USER_NAME_TE}, ఆపేశాను.` : `Stopped, ${USER_NAME_EN}.`);
+    return respond(replyLang === "te" ? `${USER_NAME_TE}, ఆపేశాను.` : `Stopped, ${USER_NAME_EN}.`, replyLang);
   }
 
   const typeMatch = text.match(/^(?:type|write|టైప్\s*చేయి|రాయి)\s+(.+)$/i);
   if (typeMatch) {
     lastDraftText = typeMatch[1].trim();
     try { await navigator.clipboard.writeText(lastDraftText); } catch {}
-    return respond(currentLang === "te" ? `${USER_NAME_TE}, టెక్స్ట్ కాపీ చేశాను: ${lastDraftText}` : `Copied text, ${USER_NAME_EN}: ${lastDraftText}`);
+    return respond(replyLang === "te" ? `${USER_NAME_TE}, టెక్స్ట్ కాపీ చేశాను: ${lastDraftText}` : `Copied text, ${USER_NAME_EN}: ${lastDraftText}`, replyLang);
   }
 
   if (cmd.includes("email") || cmd.includes("mail") || text.includes("మెయిల్") || text.includes("ఈమెయిల్")) {
@@ -440,14 +480,14 @@ async function handleCommand(raw) {
     if (bodyMatch) lastDraftText = bodyMatch[1].trim();
     if (cmd.includes("send") || text.includes("పంపు") || text.includes("సెండ్")) {
       window.location.href = `mailto:${encodeURIComponent(lastEmailTo)}?subject=${encodeURIComponent("Message from Naresh")}&body=${encodeURIComponent(lastDraftText)}`;
-      return respond(currentLang === "te" ? `${USER_NAME_TE}, ఈమెయిల్ యాప్ ఓపెన్ చేశాను.` : `Opening mail app, ${USER_NAME_EN}.`);
+      return respond(replyLang === "te" ? `${USER_NAME_TE}, ఈమెయిల్ యాప్ ఓపెన్ చేశాను.` : `Opening mail app, ${USER_NAME_EN}.`, replyLang);
     }
-    return respond(currentLang === "te" ? `${USER_NAME_TE}, ఈమెయిల్ డ్రాఫ్ట్ సేవ్ చేశాను.` : `Saved email draft, ${USER_NAME_EN}.`);
+    return respond(replyLang === "te" ? `${USER_NAME_TE}, ఈమెయిల్ డ్రాఫ్ట్ సేవ్ చేశాను.` : `Saved email draft, ${USER_NAME_EN}.`, replyLang);
   }
 
   if (cmd.includes("open file") || cmd.includes("files") || text.includes("ఫైల్")) {
     filePickerEl.click();
-    return respond(currentLang === "te" ? `${USER_NAME_TE}, ఫైల్ సెలెక్టర్ ఓపెన్ చేశాను.` : `Opening file picker, ${USER_NAME_EN}.`);
+    return respond(replyLang === "te" ? `${USER_NAME_TE}, ఫైల్ సెలెక్టర్ ఓపెన్ చేశాను.` : `Opening file picker, ${USER_NAME_EN}.`, replyLang);
   }
 
   const isMediaRequest =
@@ -462,22 +502,22 @@ async function handleCommand(raw) {
       .replace(/\bplay\b/gi, "").replace(/ప్లే\s*చేయి|ప్లే/g, "").trim();
     if (!query) query = "telugu songs";
     openYouTubeDirect(query);
-    return respond(currentLang === "te" ? `${USER_NAME_TE}, యూట్యూబ్‌లో ${query} ఓపెన్ చేస్తున్నాను.` : `Opening ${query} in YouTube, ${USER_NAME_EN}.`);
+    return respond(replyLang === "te" ? `${USER_NAME_TE}, యూట్యూబ్‌లో ${query} ఓపెన్ చేస్తున్నాను.` : `Opening ${query} in YouTube, ${USER_NAME_EN}.`, replyLang);
   }
 
   if (cmd.startsWith("open ") || text.includes("ఓపెన్")) {
     const resApp = openMobileApp(text);
-    if (resApp) return respond(resApp);
+    if (resApp) return respond(resApp, replyLang);
   }
 
   if (["hi", "hello", "hlo", "hey", "నమస్కారం", "హలో", "హాయ్"].includes(cmd)) {
-    return respond(currentLang === "te" ? `నమస్కారం ${USER_NAME_TE}! చెప్పండి, ఏం చేయమంటారు?` : `Hello ${USER_NAME_EN}! How can I help?`);
+    return respond(replyLang === "te" ? `నమస్కారం ${USER_NAME_TE}! చెప్పండి, ఏం చేయమంటారు?` : `Hello ${USER_NAME_EN}! How can I help?`, replyLang);
   }
   if (cmd.includes("time") || text.includes("సమయం")) {
-    return respond(currentLang === "te" ? `${USER_NAME_TE}, ఇప్పుడు సమయం ${new Date().toLocaleTimeString("te-IN")}.` : `${USER_NAME_EN}, current time is ${new Date().toLocaleTimeString("en-IN")}.`);
+    return respond(replyLang === "te" ? `${USER_NAME_TE}, ఇప్పుడు సమయం ${new Date().toLocaleTimeString("te-IN")}.` : `${USER_NAME_EN}, current time is ${new Date().toLocaleTimeString("en-IN")}.`, replyLang);
   }
   if (cmd.includes("date") || cmd.includes("day") || text.includes("తేదీ")) {
-    return respond(currentLang === "te" ? `${USER_NAME_TE}, ఈరోజు ${new Date().toLocaleDateString("te-IN")}.` : `${USER_NAME_EN}, today is ${new Date().toDateString()}.`);
+    return respond(replyLang === "te" ? `${USER_NAME_TE}, ఈరోజు ${new Date().toLocaleDateString("te-IN")}.` : `${USER_NAME_EN}, today is ${new Date().toDateString()}.`, replyLang);
   }
   if (cmd.startsWith("remember ")) {
     const note = text.slice(9).trim();
@@ -485,44 +525,45 @@ async function handleCommand(raw) {
     notes.push(note);
     localStorage.setItem("jarvis_notes", JSON.stringify(notes));
     updateStatus();
-    return respond(currentLang === "te" ? `${USER_NAME_TE}, సేవ్ చేశాను: ${note}` : `Saved, ${USER_NAME_EN}: ${note}`);
+    return respond(replyLang === "te" ? `${USER_NAME_TE}, సేవ్ చేశాను: ${note}` : `Saved, ${USER_NAME_EN}: ${note}`, replyLang);
   }
   if (cmd.includes("my notes") || cmd.includes("memory")) {
     const notes = JSON.parse(localStorage.getItem("jarvis_notes") || "[]");
-    return respond(notes.length ? notes.join("; ") : (currentLang === "te" ? "మెమరీ ఖాళీగా ఉంది." : "Memory is empty."));
+    return respond(notes.length ? notes.join("; ") : (replyLang === "te" ? "మెమరీ ఖాళీగా ఉంది." : "Memory is empty."), replyLang);
   }
   if (cmd.startsWith("calculate ")) {
     try {
-      const expr = cmd.replace("calculate ", "").replace(/[^0-9+\-*/(). ]/g, "");
+      const expr = normalizeMathExpression(cmd.replace("calculate ", "")).replace(/[^0-9+\-*/(). ]/g, "");
       const ans = Function(`"use strict"; return (${expr})`)();
-      return respond(currentLang === "te" ? `${USER_NAME_TE}, సమాధానం ${ans}.` : `${USER_NAME_EN}, answer is ${ans}.`);
-    } catch { return respond("Invalid math expression."); }
+      return respond(replyLang === "te" ? `${USER_NAME_TE}, సమాధానం ${ans}.` : `${USER_NAME_EN}, answer is ${ans}.`, replyLang);
+    } catch { return respond("Invalid math expression.", replyLang); }
   }
   if (cmd.startsWith("search ")) {
     window.open(`https://www.google.com/search?q=${encodeURIComponent(text.slice(7).trim())}`, "_blank", "noopener");
-    return respond(currentLang === "te" ? `${USER_NAME_TE}, సెర్చ్ ఓపెన్ చేశాను.` : `Opening search, ${USER_NAME_EN}.`);
+    return respond(replyLang === "te" ? `${USER_NAME_TE}, సెర్చ్ ఓపెన్ చేశాను.` : `Opening search, ${USER_NAME_EN}.`, replyLang);
   }
   if (cmd.includes("battery") && navigator.getBattery) {
     const b = await navigator.getBattery();
     const p = Math.round(b.level * 100);
-    return respond(currentLang === "te" ? `${USER_NAME_TE}, బ్యాటరీ ${p}% ఉంది.` : `${USER_NAME_EN}, battery is ${p}%.`);
+    return respond(replyLang === "te" ? `${USER_NAME_TE}, బ్యాటరీ ${p}% ఉంది.` : `${USER_NAME_EN}, battery is ${p}%.`, replyLang);
   }
   if (cmd.startsWith("timer ")) {
     const sec = parseInt(cmd.match(/\d+/)?.[0] || "10", 10);
-    setTimeout(() => respond(currentLang === "te" ? `${USER_NAME_TE}, ${sec} సెకన్ల టైమర్ పూర్తయింది!` : `${USER_NAME_EN}, timer done!`), sec * 1000);
-    return respond(currentLang === "te" ? `${sec} సెకన్ల టైమర్ సెట్ చేశాను.` : `Timer set for ${sec}s.`);
+    setTimeout(() => respond(replyLang === "te" ? `${USER_NAME_TE}, ${sec} సెకన్ల టైమర్ పూర్తయింది!` : `${USER_NAME_EN}, timer done!`, replyLang), sec * 1000);
+    return respond(replyLang === "te" ? `${sec} సెకన్ల టైమర్ సెట్ చేశాను.` : `Timer set for ${sec}s.`, replyLang);
   }
   if (cmd.includes("joke") || text.includes("జోక్")) {
-    return respond(currentLang === "te" ? "ప్రోగ్రామర్లకు డార్క్ మోడ్ ఎందుకు ఇష్టం? ఎందుకంటే లైట్ బగ్స్ ని ఆకర్షిస్తుంది." : "Why do programmers prefer dark mode? Light attracts bugs.");
+    return respond(replyLang === "te" ? "ప్రోగ్రామర్లకు డార్క్ మోడ్ ఎందుకు ఇష్టం? ఎందుకంటే లైట్ బగ్స్ ని ఆకర్షిస్తుంది." : "Why do programmers prefer dark mode? Light attracts bugs.", replyLang);
   }
   if (cmd.includes("motivate")) {
-    return respond(currentLang === "te" ? `${USER_NAME_TE}, ప్రతిరోజూ కష్టపడండి, విజయం తప్పకుండా వస్తుంది.` : `Keep building, ${USER_NAME_EN}.`);
+    return respond(replyLang === "te" ? `${USER_NAME_TE}, ప్రతిరోజూ కష్టపడండి, విజయం తప్పకుండా వస్తుంది.` : `Keep building, ${USER_NAME_EN}.`, replyLang);
   }
   if (cmd === "help" || cmd === "skills") {
-    return respond(currentLang === "te" ? `${USER_NAME_TE}, open [app], open file, type [text], email [addr] send, play [song], time, date, remember, calculate, battery, timer.` : `${USER_NAME_EN}, open [app], open file, type [text], email [addr] send, play [song], time, date, remember, calculate, battery, timer.`);
+    return respond(replyLang === "te" ? `${USER_NAME_TE}, open [app], open file, type [text], email [addr] send, play [song], time, date, remember, calculate, battery, timer.` : `${USER_NAME_EN}, open [app], open file, type [text], email [addr] send, play [song], time, date, remember, calculate, battery, timer.`, replyLang);
   }
 
-  respond(await askGemini(text));
+  const aiResult = await askGemini(text);
+  respond(aiResult.text, aiResult.lang);
 }
 
 sendBtn.addEventListener("click", () => handleCommand(userInput.value));
