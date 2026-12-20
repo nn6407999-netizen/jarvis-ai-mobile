@@ -1,1 +1,305 @@
+const apiModal = document.getElementById("api-modal");
+const apiKeyInput = document.getElementById("api-key-input");
+const saveApiBtn = document.getElementById("save-api-btn");
+const skipApiBtn = document.getElementById("skip-api-btn");
+const changeKeyBtn = document.getElementById("change-key-btn");
+const clearChatBtn = document.getElementById("clear-chat-btn");
 
+const chatBox = document.getElementById("chat-box");
+const userInput = document.getElementById("user-input");
+const sendBtn = document.getElementById("send-btn");
+const micBtn = document.getElementById("mic-btn");
+const coreRing = document.getElementById("core-ring");
+const coreStatus = document.getElementById("core-status");
+
+const statusAI = document.getElementById("status-ai");
+const statusNet = document.getElementById("status-net");
+const statusVoice = document.getElementById("status-voice");
+const statusMem = document.getElementById("status-mem");
+
+let GEMINI_API_KEY = localStorage.getItem("jarvis_api_key") || "";
+
+function updateStatus() {
+  if (GEMINI_API_KEY) {
+    statusAI.textContent = "● ONLINE";
+    statusAI.className = "status-ok";
+  } else {
+    statusAI.textContent = "● NO KEY";
+    statusAI.className = "status-locked";
+  }
+
+  statusNet.textContent = navigator.onLine ? "● ONLINE" : "● OFFLINE";
+  statusNet.className = navigator.onLine ? "status-ok" : "status-locked";
+
+  const hasSpeech = "speechSynthesis" in window;
+  statusVoice.textContent = hasSpeech ? "● READY" : "● LOCKED";
+  statusVoice.className = hasSpeech ? "status-ok" : "status-locked";
+
+  const notes = JSON.parse(localStorage.getItem("jarvis_notes") || "[]");
+  statusMem.textContent = notes.length > 0 ? `● ${notes.length} NOTES` : "● EMPTY";
+  statusMem.className = "status-ok";
+}
+
+// Show API modal on startup if no key is stored
+if (!GEMINI_API_KEY) {
+  apiModal.classList.remove("hidden");
+} else {
+  apiModal.classList.add("hidden");
+}
+updateStatus();
+
+saveApiBtn.addEventListener("click", () => {
+  const key = apiKeyInput.value.trim();
+  if (key) {
+    GEMINI_API_KEY = key;
+    localStorage.setItem("jarvis_api_key", key);
+    apiModal.classList.add("hidden");
+    updateStatus();
+    respond("API Key saved. All systems online.");
+  }
+});
+
+skipApiBtn.addEventListener("click", () => {
+  apiModal.classList.add("hidden");
+  updateStatus();
+  respond("Running in local skills mode without AI key.");
+});
+
+changeKeyBtn.addEventListener("click", () => {
+  apiKeyInput.value = GEMINI_API_KEY;
+  apiModal.classList.remove("hidden");
+});
+
+clearChatBtn.addEventListener("click", () => {
+  chatBox.innerHTML = "";
+});
+
+// Add message to chat
+function addMessage(sender, text) {
+  const div = document.createElement("div");
+  div.className = `msg ${sender}`;
+  div.textContent = sender === "user" ? `YOU: ${text}` : `JARVIS: ${text}`;
+  chatBox.appendChild(div);
+  chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+// Voice Reply (TTS)
+function speak(text) {
+  if (!("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.rate = 1;
+  utter.pitch = 0.95;
+  window.speechSynthesis.speak(utter);
+}
+
+function respond(text) {
+  addMessage("jarvis", text);
+  speak(text);
+}
+
+// Voice Input (STT)
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SpeechRecognition) {
+  const recognition = new SpeechRecognition();
+  recognition.lang = "en-IN";
+  recognition.interimResults = false;
+
+  micBtn.addEventListener("click", () => {
+    coreRing.classList.add("listening");
+    coreStatus.textContent = "LISTENING...";
+    recognition.start();
+  });
+
+  recognition.onresult = (e) => {
+    const transcript = e.results[0][0].transcript;
+    userInput.value = transcript;
+    handleCommand(transcript);
+  };
+
+  recognition.onend = () => {
+    coreRing.classList.remove("listening");
+    coreStatus.textContent = "CORE ACTIVE";
+  };
+} else {
+  micBtn.disabled = true;
+}
+
+// Skill: Weather (Free Open-Meteo API)
+async function getWeather(city = "Vijayawada") {
+  try {
+    const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1`);
+    const geo = await geoRes.json();
+    if (!geo.results || !geo.results.length) return `Could not find city ${city}.`;
+    const { latitude, longitude, name } = geo.results[0];
+    const wRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true`);
+    const w = await wRes.json();
+    const cw = w.current_weather;
+    return `${name} weather: ${cw.temperature}°C, wind speed ${cw.windspeed} km/h.`;
+  } catch {
+    return "Unable to fetch weather right now.";
+  }
+}
+
+// Skill: Latest News (Free RSS via rss2json)
+async function getNews() {
+  try {
+    const res = await fetch("https://api.rss2json.com/v1/api.json?rss_url=https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en");
+    const data = await res.json();
+    const top = data.items.slice(0, 3).map((i, idx) => `${idx + 1}. ${i.title}`).join(" | ");
+    return `Top news: ${top}`;
+  } catch {
+    return "Unable to fetch news right now.";
+  }
+}
+
+// Skill: Open Mobile Apps
+function openApp(cmd) {
+  const apps = {
+    whatsapp: "whatsapp://send?text=Hi",
+    youtube: "vnd.youtube://",
+    instagram: "instagram://app",
+    maps: "geo:0,0?q=",
+    phone: "tel:",
+    dialer: "tel:",
+    gmail: "mailto:"
+  };
+  for (const key in apps) {
+    if (cmd.includes(key)) {
+      window.location.href = apps[key];
+      return `Opening ${key}...`;
+    }
+  }
+  return null;
+}
+
+// Skill: Gemini AI Chat
+async function askGemini(prompt) {
+  if (!GEMINI_API_KEY) {
+    return "Please set your API key using the CHANGE API KEY button for AI chat.";
+  }
+  try {
+    coreStatus.textContent = "THINKING...";
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: `Reply concisely like JARVIS: ${prompt}` }] }]
+        })
+      }
+    );
+    const data = await res.json();
+    coreStatus.textContent = "CORE ACTIVE";
+    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    return reply || "No response from AI core.";
+  } catch {
+    coreStatus.textContent = "CORE ACTIVE";
+    return "AI core connection failed.";
+  }
+}
+
+// Main Command Router (15 Skills)
+async function handleCommand(raw) {
+  const text = raw.trim();
+  if (!text) return;
+  const cmd = text.toLowerCase();
+  addMessage("user", text);
+  userInput.value = "";
+
+  // 1. Time
+  if (cmd.includes("time")) {
+    return respond(`Current time is ${new Date().toLocaleTimeString("en-IN")}.`);
+  }
+  // 2. Date & Day
+  if (cmd.includes("date") || cmd.includes("day")) {
+    return respond(`Today is ${new Date().toDateString()}.`);
+  }
+  // 3. Weather
+  if (cmd.includes("weather")) {
+    const match = cmd.match(/weather\s+(?:in\s+)?([a-z\s]+)/i);
+    const city = match ? match[1].trim() : "Vijayawada";
+    return respond(await getWeather(city));
+  }
+  // 4. News
+  if (cmd.includes("news")) {
+    return respond(await getNews());
+  }
+  // 5. Open Mobile Apps
+  if (cmd.startsWith("open ")) {
+    const appResp = openApp(cmd);
+    if (appResp) return respond(appResp);
+  }
+  // 6 & 7. Voice is active automatically on reply & mic button
+  // 8. Notes / Memory
+  if (cmd.startsWith("remember ")) {
+    const note = text.slice(9).trim();
+    const notes = JSON.parse(localStorage.getItem("jarvis_notes") || "[]");
+    notes.push(note);
+    localStorage.setItem("jarvis_notes", JSON.stringify(notes));
+    updateStatus();
+    return respond(`Saved to memory: ${note}`);
+  }
+  if (cmd.includes("my notes") || cmd.includes("memory")) {
+    const notes = JSON.parse(localStorage.getItem("jarvis_notes") || "[]");
+    return respond(notes.length ? `Your notes: ${notes.join("; ")}` : "Memory is empty.");
+  }
+  // 9. Calculator
+  if (cmd.startsWith("calculate ")) {
+    try {
+      const expr = cmd.replace("calculate ", "").replace(/[^0-9+\-*/(). ]/g, "");
+      const ans = Function(`"use strict"; return (${expr})`)();
+      return respond(`Answer is ${ans}.`);
+    } catch {
+      return respond("Invalid math expression.");
+    }
+  }
+  // 10. Google Search
+  if (cmd.startsWith("search ")) {
+    const q = encodeURIComponent(text.slice(7).trim());
+    window.open(`https://www.google.com/search?q=${q}`, "_blank");
+    return respond("Opening Google search.");
+  }
+  // 11. YouTube Search
+  if (cmd.includes("play ") && cmd.includes("youtube")) {
+    const q = encodeURIComponent(cmd.replace("play", "").replace("on youtube", "").replace("youtube", "").trim());
+    window.open(`https://www.youtube.com/results?search_query=${q}`, "_blank");
+    return respond("Searching on YouTube.");
+  }
+  // 12. Battery Status
+  if (cmd.includes("battery") && navigator.getBattery) {
+    const b = await navigator.getBattery();
+    return respond(`Battery is at ${Math.round(b.level * 100)}%${b.charging ? " and charging" : ""}.`);
+  }
+  // 13. Timer
+  if (cmd.startsWith("timer ")) {
+    const sec = parseInt(cmd.match(/\d+/)?.[0] || "10", 10);
+    setTimeout(() => respond(`Timer of ${sec} seconds completed!`), sec * 1000);
+    return respond(`Timer set for ${sec} seconds.`);
+  }
+  // 14. Joke / Motivation
+  if (cmd.includes("joke")) {
+    const jokes = [
+      "Why do programmers prefer dark mode? Because light attracts bugs.",
+      "I told my computer I needed a break, and it froze."
+    ];
+    return respond(jokes[Math.floor(Math.random() * jokes.length)]);
+  }
+  if (cmd.includes("motivate")) {
+    return respond("Keep building. Consistency beats intensity every single day.");
+  }
+  // Help menu
+  if (cmd === "help" || cmd === "skills") {
+    return respond("Skills: time, date, weather [city], news, open whatsapp/youtube/instagram/maps/phone, remember [note], my notes, calculate [expr], search [query], play [song] on youtube, battery, timer [sec], joke, motivate, or ask any AI question.");
+  }
+
+  // 15. Gemini AI Chat Fallback
+  const aiReply = await askGemini(text);
+  respond(aiReply);
+}
+
+sendBtn.addEventListener("click", () => handleCommand(userInput.value));
+userInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") handleCommand(userInput.value);
+});
