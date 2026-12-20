@@ -55,6 +55,20 @@
     .status-row { display: flex; justify-content: space-between; font-size: 0.8rem; padding: 3px 0; color: #7ee8a3; }
     .status-ok { color: var(--green); }
     .status-locked { color: var(--red); }
+    .player-box {
+      display: none; flex-direction: column; gap: 6px;
+      background: #010502; border: 1px solid var(--green); padding: 8px;
+    }
+    .player-box.active { display: flex; }
+    .player-head {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 0.75rem; color: var(--green);
+    }
+    .player-head button {
+      background: var(--panel); color: var(--green); border: 1px solid var(--green);
+      padding: 3px 8px; font-size: 0.7rem; cursor: pointer;
+    }
+    .player-box iframe { width: 100%; height: 150px; border: 0; background: #000; }
     .output-wrap {
       background: #010502; border: 1px solid var(--green-dim);
       display: flex; flex-direction: column;
@@ -70,7 +84,7 @@
     }
     #speak-btn.active { background: var(--green); color: #011006; }
     .chat-box {
-      height: 220px; overflow-y: auto; padding: 10px;
+      height: 200px; overflow-y: auto; padding: 10px;
       display: flex; flex-direction: column; gap: 8px; font-size: 0.82rem; white-space: pre-line;
     }
     .msg { line-height: 1.45; word-wrap: break-word; }
@@ -145,19 +159,27 @@
       <div class="status-row"><span>MEMORY</span><span id="status-mem" class="status-ok">● READY</span></div>
     </div>
 
+    <div id="player-box" class="player-box">
+      <div class="player-head">
+        <span id="player-title">PLAYING...</span>
+        <button id="stop-player-btn" type="button">⏹ STOP</button>
+      </div>
+      <iframe id="yt-frame" allow="autoplay; encrypted-media" allowfullscreen></iframe>
+    </div>
+
     <div class="output-wrap">
       <div class="output-bar">
         <span>OUTPUT</span>
         <button id="speak-btn" type="button">🎙 SPEAK</button>
       </div>
       <div class="chat-box" id="chat-box">
-        <div class="msg jarvis">JARVIS: నమస్కారం నరేష్! సిస్టమ్ ఆన్‌లైన్‌లో ఉంది. మీకు ఏమి సహాయం కావాలి?</div>
+        <div class="msg jarvis">JARVIS: నమస్కారం నరేష్! పాట లేదా హీరో పేరు చెబితే ప్లే చేస్తాను, stop అంటే ఆపుతాను.</div>
       </div>
     </div>
 
     <div class="input-bar">
       <button id="mic-btn" type="button" title="Voice Command">🎤</button>
-      <input type="text" id="user-input" placeholder="Ask JARVIS / నరేష్, అడగండి..." />
+      <input type="text" id="user-input" placeholder="Song / Hero name or Stop..." />
       <button id="send-btn" type="button">SEND</button>
     </div>
 
@@ -181,6 +203,10 @@
     const langBtn = document.getElementById("lang-btn");
     const changeKeyBtn = document.getElementById("change-key-btn");
     const clearChatBtn = document.getElementById("clear-chat-btn");
+    const playerBox = document.getElementById("player-box");
+    const playerTitle = document.getElementById("player-title");
+    const stopPlayerBtn = document.getElementById("stop-player-btn");
+    const ytFrame = document.getElementById("yt-frame");
 
     const chatBox = document.getElementById("chat-box");
     const userInput = document.getElementById("user-input");
@@ -260,36 +286,21 @@
 
     saveApiBtn.addEventListener("click", () => {
       const key = apiKeyInput.value.trim();
-      if (!key) {
-        alert("Please enter your Gemini API key.");
-        return;
-      }
+      if (!key) { alert("Please enter your Gemini API key."); return; }
       GEMINI_API_KEY = key;
       try { localStorage.setItem("jarvis_api_key", key); } catch (e) {}
       closeModal();
       updateStatus();
-      respond(
-        currentLang === "te"
-          ? `నమస్కారం ${USER_NAME_TE}, ఏపీఐ కీ సేవ్ అయింది. సిస్టమ్ ఆన్‌లైన్‌లో ఉంది.`
-          : `Hello ${USER_NAME_EN}, API Key saved. All systems online.`
-      );
+      respond(currentLang === "te" ? `నమస్కారం ${USER_NAME_TE}, ఏపీఐ కీ సేవ్ అయింది.` : `Hello ${USER_NAME_EN}, API Key saved.`);
     });
 
     skipApiBtn.addEventListener("click", () => {
       closeModal();
       updateStatus();
-      respond(
-        currentLang === "te"
-          ? `${USER_NAME_TE}, ఆఫ్‌లైన్ స్కిల్స్ మోడ్‌లో రన్ అవుతోంది.`
-          : `${USER_NAME_EN}, running in local skills mode without AI key.`
-      );
+      respond(currentLang === "te" ? `${USER_NAME_TE}, ఆఫ్‌లైన్ స్కిల్స్ మోడ్‌లో రన్ అవుతోంది.` : `${USER_NAME_EN}, running in local skills mode.`);
     });
 
-    changeKeyBtn.addEventListener("click", () => {
-      apiKeyInput.value = GEMINI_API_KEY;
-      openModal();
-    });
-
+    changeKeyBtn.addEventListener("click", () => { apiKeyInput.value = GEMINI_API_KEY; openModal(); });
     clearChatBtn.addEventListener("click", () => { chatBox.innerHTML = ""; });
 
     function addMessage(sender, text) {
@@ -327,6 +338,30 @@
       speak(text);
     }
 
+    function playMedia(query) {
+      const q = (query || "").trim();
+      if (!q) return;
+      playerTitle.textContent = `PLAYING: ${q}`;
+      ytFrame.src = `https://www.youtube.com/embed?listType=search&list=${encodeURIComponent(q)}&autoplay=1`;
+      playerBox.classList.add("active");
+    }
+
+    function stopMediaAndVoice() {
+      ytFrame.src = "";
+      playerBox.classList.remove("active");
+      playerTitle.textContent = "STOPPED";
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      if (recognition && isListening) {
+        try { recognition.stop(); } catch (e) {}
+      }
+      setListeningUI(false);
+    }
+
+    stopPlayerBtn.addEventListener("click", () => {
+      stopMediaAndVoice();
+      addMessage("jarvis", currentLang === "te" ? `${USER_NAME_TE}, ప్లేబ్యాక్ ఆపేశాను.` : `Stopped playback, ${USER_NAME_EN}.`);
+    });
+
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     let recognition = null;
 
@@ -342,48 +377,33 @@
 
     async function toggleVoiceInput() {
       if (!window.isSecureContext && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
-        addMessage("jarvis", "Mic needs HTTPS or localhost. Use GitHub Pages (HTTPS) or http://localhost:8000.");
+        addMessage("jarvis", "Mic needs HTTPS or localhost.");
         return;
       }
       if (!SpeechRecognition) {
-        addMessage("jarvis", "Speech recognition is not supported in this browser.");
+        addMessage("jarvis", "Speech recognition not supported.");
         return;
       }
       if (!recognition) {
         recognition = new SpeechRecognition();
         recognition.interimResults = false;
         recognition.maxAlternatives = 1;
-
         recognition.onstart = () => setListeningUI(true);
-
         recognition.onresult = (e) => {
           const transcript = e.results?.[0]?.[0]?.transcript || "";
-          if (transcript) {
-            userInput.value = transcript;
-            handleCommand(transcript);
-          }
+          if (transcript) { userInput.value = transcript; handleCommand(transcript); }
         };
-
         recognition.onerror = (e) => {
           setListeningUI(false);
-          const reasons = {
-            "not-allowed": "Microphone permission denied. Allow mic in browser settings.",
-            "no-speech": currentLang === "te" ? `${USER_NAME_TE}, వాయిస్ వినిపించలేదు. మళ్ళీ ప్రయత్నించండి.` : "No speech detected. Try again.",
-            "audio-capture": "No microphone found on this device.",
-            "network": "Speech recognition network error."
-          };
-          addMessage("jarvis", reasons[e.error] || `Mic error: ${e.error}`);
+          addMessage("jarvis", `Mic error: ${e.error}`);
         };
-
         recognition.onend = () => setListeningUI(false);
       }
-
       if (isListening) {
         try { recognition.stop(); } catch (e) {}
         setListeningUI(false);
         return;
       }
-
       try {
         if (navigator.mediaDevices?.getUserMedia) {
           const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -394,51 +414,17 @@
         recognition.start();
       } catch (err) {
         setListeningUI(false);
-        addMessage("jarvis", "Microphone access blocked. Check Chrome site permissions.");
+        addMessage("jarvis", "Microphone access blocked.");
       }
     }
 
     speakBtn.addEventListener("click", toggleVoiceInput);
     micBtn.addEventListener("click", toggleVoiceInput);
 
-    async function getWeather(city = "Vijayawada") {
-      try {
-        const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1`);
-        const geo = await geoRes.json();
-        if (!geo.results?.length) {
-          return currentLang === "te" ? `${city} నగరం కనపడలేదు.` : `Could not find city ${city}.`;
-        }
-        const { latitude, longitude, name } = geo.results[0];
-        const wRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true`);
-        const w = await wRes.json();
-        return currentLang === "te"
-          ? `${USER_NAME_TE}, ${name} వాతావరణం: ${w.current_weather.temperature}°C, గాలి వేగం ${w.current_weather.windspeed} km/h.`
-          : `${USER_NAME_EN}, ${name} weather: ${w.current_weather.temperature}°C, wind ${w.current_weather.windspeed} km/h.`;
-      } catch {
-        return currentLang === "te" ? "వాతావరణ సమాచారం రాలేదు." : "Unable to fetch weather right now.";
-      }
-    }
-
-    async function getNews() {
-      try {
-        const rss = currentLang === "te"
-          ? "https://news.google.com/rss?hl=te&gl=IN&ceid=IN:te"
-          : "https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en";
-        const res = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rss)}`);
-        const data = await res.json();
-        const prefix = currentLang === "te" ? `${USER_NAME_TE}, తాజా వార్తలు: ` : `${USER_NAME_EN}, top news: `;
-        return prefix + data.items.slice(0, 3).map((i, idx) => `${idx + 1}. ${i.title}`).join(" | ");
-      } catch {
-        return currentLang === "te" ? "వార్తలు తీసుకురాలేకపోయాను." : "Unable to fetch news right now.";
-      }
-    }
-
     function openAppInstant(cmd, rawText) {
       if (cmd.includes("youtube") || rawText.includes("యూట్యూబ్")) {
         window.open("https://m.youtube.com", "_blank", "noopener");
-        return currentLang === "te"
-          ? `${USER_NAME_TE}, యూట్యూబ్ ఓపెన్ చేస్తున్నాను!`
-          : `Opening YouTube immediately, ${USER_NAME_EN}!`;
+        return currentLang === "te" ? `${USER_NAME_TE}, యూట్యూబ్ ఓపెన్ చేస్తున్నాను!` : `Opening YouTube, ${USER_NAME_EN}!`;
       }
       const apps = {
         whatsapp: "https://wa.me/",
@@ -451,9 +437,7 @@
       for (const k in apps) {
         if (cmd.includes(k)) {
           window.open(apps[k], "_blank", "noopener");
-          return currentLang === "te"
-            ? `${USER_NAME_TE}, ${k} ఓపెన్ చేస్తున్నాను!`
-            : `Opening ${k}, ${USER_NAME_EN}!`;
+          return currentLang === "te" ? `${USER_NAME_TE}, ${k} ఓపెన్ చేస్తున్నాను!` : `Opening ${k}, ${USER_NAME_EN}!`;
         }
       }
       return null;
@@ -467,31 +451,21 @@
       }
       try {
         coreStatus.textContent = currentLang === "te" ? "ఆలోచిస్తున్నాను..." : "THINKING...";
-
         const pLower = prompt.toLowerCase();
-        const wantsDetailed =
-          pLower.includes("explain") ||
-          pLower.includes("detail") ||
-          pLower.includes("elaborate") ||
-          pLower.includes("full") ||
-          pLower.includes("guide") ||
-          pLower.includes("tutorial") ||
-          prompt.includes("వివరించు") ||
-          prompt.includes("వివరంగా") ||
-          prompt.includes("పూర్తిగా");
+        const wantsDetailed = ["explain", "detail", "elaborate", "full", "guide", "tutorial"].some(w => pLower.includes(w))
+          || prompt.includes("వివరించు") || prompt.includes("వివరంగా") || prompt.includes("పూర్తిగా");
 
-        const noMarkdownRule =
-          currentLang === "te"
-            ? " ***, **, *, ###, --- లాంటి మార్క్‌డౌన్ సింబల్స్ అస్సలు వాడకు. సాదా టెక్స్ట్ మరియు నంబర్లతో స్పష్టంగా రాయి. "
-            : " Do NOT use markdown symbols like ***, **, *, ###, or ---. Use plain text and numbers only. ";
+        const noMarkdownRule = currentLang === "te"
+          ? " ***, **, *, ###, --- లాంటి మార్క్‌డౌన్ సింబల్స్ అస్సలు వాడకు. "
+          : " Do NOT use markdown symbols like ***, **, *, ###, or ---. ";
 
         const instruction = wantsDetailed
           ? (currentLang === "te"
-              ? `నీవు జార్విస్ AI. యూజర్ పేరు ${USER_NAME_TE}. ఎప్పుడూ సర్/మేడమ్ అని పిలవకు, '${USER_NAME_TE}' అని మాత్రమే పిలువు.${noMarkdownRule}వివరంగా తెలుగులో ఉదాహరణలతో వివరించు: `
-              : `You are JARVIS. The user's name is ${USER_NAME_EN}. Never say sir/madam; always address them as ${USER_NAME_EN}.${noMarkdownRule}Explain thoroughly with examples: `)
+              ? `నీవు జార్విస్ AI. యూజర్ పేరు ${USER_NAME_TE}. ఎప్పుడూ సర్/మేడమ్ అని పిలవకు, '${USER_NAME_TE}' అని మాత్రమే పిలువు.${noMarkdownRule}వివరంగా తెలుగులో వివరించు: `
+              : `You are JARVIS. User is ${USER_NAME_EN}. Never say sir/madam.${noMarkdownRule}Explain thoroughly: `)
           : (currentLang === "te"
               ? `నీవు జార్విస్ AI. యూజర్ పేరు ${USER_NAME_TE}. ఎప్పుడూ సర్/మేడమ్ అని పిలవకు, '${USER_NAME_TE}' అని మాత్రమే పిలువు.${noMarkdownRule}స్పష్టమైన తెలుగులో సమాధానం ఇవ్వు: `
-              : `You are JARVIS. The user's name is ${USER_NAME_EN}. Never say sir/madam; always address them as ${USER_NAME_EN}.${noMarkdownRule}Reply clearly and concisely: `);
+              : `You are JARVIS. User is ${USER_NAME_EN}. Never say sir/madam.${noMarkdownRule}Reply clearly: `);
 
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
@@ -499,24 +473,15 @@
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              contents: [{
-                role: "user",
-                parts: [{ text: `${instruction}${prompt}` }]
-              }],
-              generationConfig: {
-                maxOutputTokens: wantsDetailed ? 1400 : 350,
-                temperature: 0.7
-              }
+              contents: [{ role: "user", parts: [{ text: `${instruction}${prompt}` }] }],
+              generationConfig: { maxOutputTokens: wantsDetailed ? 1400 : 350, temperature: 0.7 }
             })
           }
         );
-
         const data = await res.json();
         syncLangUI();
-
         if (data.error) return `API Error: ${data.error.message}`;
-        const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-        return reply || (currentLang === "te" ? "AI నుండి సమాధానం రాలేదు." : "No response from AI core.");
+        return data?.candidates?.[0]?.content?.parts?.[0]?.text || (currentLang === "te" ? "AI నుండి సమాధానం రాలేదు." : "No response from AI core.");
       } catch (err) {
         syncLangUI();
         return `Connection Error: ${err.message}`;
@@ -530,47 +495,47 @@
       addMessage("user", text);
       userInput.value = "";
 
-      if (["hi", "hello", "hlo", "hey", "నమస్కారం", "హలో", "హాయ్"].includes(cmd)) {
+      // Stop playback & voice
+      if (["stop", "stop song", "stop music", "pause", "ఆపు", "పాట ఆపు"].includes(cmd)) {
+        stopMediaAndVoice();
+        return respond(currentLang === "te" ? `${USER_NAME_TE}, ఆపేశాను.` : `Stopped, ${USER_NAME_EN}.`);
+      }
+
+      // Play song or hero songs
+      const playMatch = text.match(/^(?:play|పాట\s*ప్లే\s*చేయి|ప్లే)\s+(.+)$/i);
+      const songsMatch = text.match(/^(.+?)\s+(?:songs?|పాటలు)$/i);
+      const mediaQuery = playMatch ? playMatch[1] : (songsMatch ? `${songsMatch[1]} songs` : null);
+      if (mediaQuery) {
+        playMedia(mediaQuery);
         return respond(
           currentLang === "te"
-            ? `నమస్కారం ${USER_NAME_TE}! చెప్పండి, ఈరోజు ఏం చేయమంటారు?`
-            : `Hello ${USER_NAME_EN}! How can I help you today?`
+            ? `${USER_NAME_TE}, ${mediaQuery} ప్లే చేస్తున్నాను.`
+            : `Playing ${mediaQuery}, ${USER_NAME_EN}.`
         );
       }
 
-      if (
-        (cmd.includes("open") || text.includes("ఓపెన్")) &&
-        (cmd.includes("youtube") || text.includes("యూట్యూబ్") || cmd.includes("whatsapp") || cmd.includes("instagram") || cmd.includes("maps") || cmd.includes("phone") || cmd.includes("dialer") || cmd.includes("gmail"))
-      ) {
+      if (["hi", "hello", "hlo", "hey", "నమస్కారం", "హలో", "హాయ్"].includes(cmd)) {
+        return respond(currentLang === "te" ? `నమస్కారం ${USER_NAME_TE}! చెప్పండి, ఏం చేయమంటారు?` : `Hello ${USER_NAME_EN}! How can I help?`);
+      }
+
+      if ((cmd.includes("open") || text.includes("ఓపెన్")) && ["youtube", "యూట్యూబ్", "whatsapp", "instagram", "maps", "phone", "dialer", "gmail"].some(k => cmd.includes(k) || text.includes(k))) {
         const r = openAppInstant(cmd, text);
         if (r) return respond(r);
       }
 
-      if (cmd.includes("play ") && cmd.includes("youtube")) {
-        const q = encodeURIComponent(cmd.replace("play", "").replace("on youtube", "").replace("youtube", "").trim());
-        window.open(`https://m.youtube.com/results?search_query=${q}`, "_blank", "noopener");
-        return respond(currentLang === "te" ? `${USER_NAME_TE}, యూట్యూబ్‌లో వెతుకుతున్నాను.` : `Searching on YouTube, ${USER_NAME_EN}.`);
-      }
-
       if (cmd.includes("time") || text.includes("సమయం")) {
-        const t = new Date().toLocaleTimeString("te-IN");
-        return respond(currentLang === "te" ? `${USER_NAME_TE}, ఇప్పుడు సమయం ${t}.` : `${USER_NAME_EN}, current time is ${new Date().toLocaleTimeString("en-IN")}.`);
+        return respond(currentLang === "te" ? `${USER_NAME_TE}, ఇప్పుడు సమయం ${new Date().toLocaleTimeString("te-IN")}.` : `${USER_NAME_EN}, current time is ${new Date().toLocaleTimeString("en-IN")}.`);
       }
       if (cmd.includes("date") || cmd.includes("day") || text.includes("తేదీ")) {
         return respond(currentLang === "te" ? `${USER_NAME_TE}, ఈరోజు ${new Date().toLocaleDateString("te-IN")}.` : `${USER_NAME_EN}, today is ${new Date().toDateString()}.`);
       }
-      if (cmd.includes("weather") || text.includes("వాతావరణం")) {
-        const m = cmd.match(/weather\s+(?:in\s+)?([a-z\s]+)/i);
-        return respond(await getWeather(m ? m[1].trim() : "Vijayawada"));
-      }
-      if (cmd.includes("news") || text.includes("వార్తలు")) return respond(await getNews());
       if (cmd.startsWith("remember ")) {
         const note = text.slice(9).trim();
         const notes = JSON.parse(localStorage.getItem("jarvis_notes") || "[]");
         notes.push(note);
         localStorage.setItem("jarvis_notes", JSON.stringify(notes));
         updateStatus();
-        return respond(currentLang === "te" ? `${USER_NAME_TE}, మెమరీలో సేవ్ చేశాను: ${note}` : `Saved to memory, ${USER_NAME_EN}: ${note}`);
+        return respond(currentLang === "te" ? `${USER_NAME_TE}, సేవ్ చేశాను: ${note}` : `Saved, ${USER_NAME_EN}: ${note}`);
       }
       if (cmd.includes("my notes") || cmd.includes("memory")) {
         const notes = JSON.parse(localStorage.getItem("jarvis_notes") || "[]");
@@ -585,30 +550,26 @@
       }
       if (cmd.startsWith("search ")) {
         window.open(`https://www.google.com/search?q=${encodeURIComponent(text.slice(7).trim())}`, "_blank", "noopener");
-        return respond(currentLang === "te" ? `${USER_NAME_TE}, గూగుల్ సెర్చ్ ఓపెన్ చేశాను.` : `Opening Google search, ${USER_NAME_EN}.`);
+        return respond(currentLang === "te" ? `${USER_NAME_TE}, సెర్చ్ ఓపెన్ చేశాను.` : `Opening search, ${USER_NAME_EN}.`);
       }
       if (cmd.includes("battery") && navigator.getBattery) {
         const b = await navigator.getBattery();
         const p = Math.round(b.level * 100);
-        return respond(currentLang === "te" ? `${USER_NAME_TE}, బ్యాటరీ ${p}% ఉంది.` : `${USER_NAME_EN}, battery is at ${p}%.`);
+        return respond(currentLang === "te" ? `${USER_NAME_TE}, బ్యాటరీ ${p}% ఉంది.` : `${USER_NAME_EN}, battery is ${p}%.`);
       }
       if (cmd.startsWith("timer ")) {
         const sec = parseInt(cmd.match(/\d+/)?.[0] || "10", 10);
-        setTimeout(() => respond(currentLang === "te" ? `${USER_NAME_TE}, ${sec} సెకన్ల టైమర్ పూర్తయింది!` : `${USER_NAME_EN}, timer of ${sec} seconds completed!`), sec * 1000);
-        return respond(currentLang === "te" ? `${sec} సెకన్ల టైమర్ సెట్ చేశాను.` : `Timer set for ${sec} seconds.`);
+        setTimeout(() => respond(currentLang === "te" ? `${USER_NAME_TE}, ${sec} సెకన్ల టైమర్ పూర్తయింది!` : `${USER_NAME_EN}, timer done!`), sec * 1000);
+        return respond(currentLang === "te" ? `${sec} సెకన్ల టైమర్ సెట్ చేశాను.` : `Timer set for ${sec}s.`);
       }
       if (cmd.includes("joke") || text.includes("జోక్")) {
-        return respond(currentLang === "te" ? "ప్రోగ్రామర్లకు డార్క్ మోడ్ ఎందుకు ఇష్టం? ఎందుకంటే లైట్ బగ్స్ ని ఆకర్షిస్తుంది." : "Why do programmers prefer dark mode? Because light attracts bugs.");
+        return respond(currentLang === "te" ? "ప్రోగ్రామర్లకు డార్క్ మోడ్ ఎందుకు ఇష్టం? ఎందుకంటే లైట్ బగ్స్ ని ఆకర్షిస్తుంది." : "Why do programmers prefer dark mode? Light attracts bugs.");
       }
       if (cmd.includes("motivate")) {
-        return respond(currentLang === "te" ? `${USER_NAME_TE}, ప్రతిరోజూ కష్టపడండి, విజయం తప్పకుండా వస్తుంది.` : `Keep building, ${USER_NAME_EN}. Consistency beats intensity every single day.`);
+        return respond(currentLang === "te" ? `${USER_NAME_TE}, ప్రతిరోజూ కష్టపడండి, విజయం తప్పకుండా వస్తుంది.` : `Keep building, ${USER_NAME_EN}.`);
       }
       if (cmd === "help" || cmd === "skills") {
-        return respond(
-          currentLang === "te"
-            ? `${USER_NAME_TE}, స్కిల్స్: సమయం, తేదీ, వాతావరణం, వార్తలు, open youtube/whatsapp, remember, calculate, search, battery, timer, joke, లేదా ఏదైనా ప్రశ్న.`
-            : `${USER_NAME_EN}, skills: time, date, weather, news, open youtube/whatsapp, remember, calculate, search, battery, timer, joke, or ask AI.`
-        );
+        return respond(currentLang === "te" ? `${USER_NAME_TE}, play [song/hero], stop, open youtube, time, date, remember, calculate, battery, timer, joke.` : `${USER_NAME_EN}, play [song/hero], stop, open youtube, time, date, remember, calculate, battery, timer, joke.`);
       }
       respond(await askGemini(text));
     }
