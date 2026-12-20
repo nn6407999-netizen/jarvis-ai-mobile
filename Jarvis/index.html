@@ -81,7 +81,6 @@
       flex: 1; background: #010502; border: 1px solid var(--green-dim); color: var(--green);
       padding: 10px; font-size: 0.9rem; outline: none;
     }
-    #user-input::placeholder { color: #3f7a55; }
     #send-btn, #mic-btn {
       background: var(--green); color: #011006; border: none; font-weight: bold;
       padding: 10px 14px; cursor: pointer; letter-spacing: 1px; box-shadow: 0 0 10px var(--green-glow);
@@ -150,14 +149,12 @@
         <span>OUTPUT</span>
         <button id="speak-btn" type="button">🎙 SPEAK</button>
       </div>
-      <div class="chat-box" id="chat-box">
-        <div class="msg jarvis">JARVIS: నమస్కారం నరేష్! పాట లేదా హీరో పేరు చెబితే డైరెక్ట్‌గా యూట్యూబ్‌లో ఓపెన్ చేస్తాను.</div>
-      </div>
+      <div class="chat-box" id="chat-box"></div>
     </div>
 
     <div class="input-bar">
       <button id="mic-btn" type="button" title="Voice Command">🎤</button>
-      <input type="text" id="user-input" placeholder="Open YouTube telugu songs play..." />
+      <input type="text" id="user-input" placeholder="" />
       <button id="send-btn" type="button">SEND</button>
     </div>
 
@@ -201,6 +198,7 @@
     try { GEMINI_API_KEY = localStorage.getItem("jarvis_api_key") || ""; } catch (e) {}
 
     let isListening = false;
+    let hasGreeted = false;
 
     function cleanText(text) {
       return (text || "")
@@ -307,6 +305,22 @@
       addMessage("jarvis", text);
       speak(text);
     }
+
+    function greetOnOpen() {
+      if (hasGreeted) return;
+      hasGreeted = true;
+      const msg = currentLang === "te"
+        ? `నమస్కారం ${USER_NAME_TE}, సిస్టమ్ ఆన్‌లైన్‌లో ఉంది.`
+        : `Hello ${USER_NAME_EN}, all systems are online.`;
+      speak(msg);
+    }
+
+    window.addEventListener("load", () => {
+      setTimeout(greetOnOpen, 300);
+    });
+    document.addEventListener("pointerdown", () => {
+      if (!hasGreeted) greetOnOpen();
+    }, { once: true });
 
     function openYouTubeDirect(query) {
       const cleanQuery = (query || "telugu songs").trim();
