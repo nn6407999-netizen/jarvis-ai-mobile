@@ -1,0 +1,143 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JARVIS AI</title>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    background: #001500;
+    color: #00ff41;
+    font-family: monospace;
+    min-height: 100vh;
+    overflow: hidden;
+}
+
+/* Green background animation */
+body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+        0deg,
+        transparent 0px,
+        transparent 3px,
+        rgba(0,255,65,0.08) 4px
+    );
+    pointer-events: none;
+}
+
+.container {
+    text-align: center;
+    padding-top: 100px;
+}
+
+h1 {
+    font-size: 42px;
+    letter-spacing: 8px;
+    text-shadow: 0 0 10px #00ff41,
+                 0 0 25px #00ff41;
+    animation: glow 1.5s infinite alternate;
+}
+
+@keyframes glow {
+    from { opacity: 0.6; }
+    to { opacity: 1; }
+}
+
+.status {
+    margin: 25px;
+    font-size: 14px;
+    color: #00ff41;
+}
+
+.moving-url {
+    margin-top: 50px;
+    width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    border-top: 1px solid #00ff41;
+    border-bottom: 1px solid #00ff41;
+    padding: 15px 0;
+}
+
+.moving-url span {
+    display: inline-block;
+    padding-left: 100%;
+    animation: move 12s linear infinite;
+    font-size: 18px;
+    text-shadow: 0 0 10px #00ff41;
+}
+
+@keyframes move {
+    from { transform: translateX(0); }
+    to { transform: translateX(-100%); }
+}
+
+.orb {
+    width: 150px;
+    height: 150px;
+    border: 2px solid #00ff41;
+    border-radius: 50%;
+    margin: 40px auto;
+    box-shadow: 0 0 25px #00ff41,
+                inset 0 0 25px #00ff41;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    animation: pulse 2s infinite;
+}
+
+.orb span {
+    font-size: 25px;
+    font-weight: bold;
+}
+
+@keyframes pulse {
+    50% {
+        box-shadow: 0 0 50px #00ff41,
+                    inset 0 0 40px #00ff41;
+        transform: scale(1.05);
+    }
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>JARVIS AI</h1>
+
+    <div class="status">
+        SYSTEM ONLINE ●
+    </div>
+
+    <div class="orb">
+        <span>JARVIS</span>
+    </div>
+
+    <div class="status">
+        INITIALIZING ARTIFICIAL INTELLIGENCE...
+    </div>
+
+    <div class="moving-url">
+        <span>
+        https://xxxxxxxx/jarvis-ai-mobile/Jarvis
+        &nbsp;&nbsp;&nbsp; ● JARVIS AI SYSTEM ●
+        &nbsp;&nbsp;&nbsp;
+        </span>
+    </div>
+
+</div>
+
+</body>
+</html>
