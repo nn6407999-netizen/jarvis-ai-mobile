@@ -55,20 +55,6 @@
     .status-row { display: flex; justify-content: space-between; font-size: 0.8rem; padding: 3px 0; color: #7ee8a3; }
     .status-ok { color: var(--green); }
     .status-locked { color: var(--red); }
-    .player-box {
-      display: none; flex-direction: column; gap: 6px;
-      background: #010502; border: 1px solid var(--green); padding: 8px;
-    }
-    .player-box.active { display: flex; }
-    .player-head {
-      display: flex; justify-content: space-between; align-items: center;
-      font-size: 0.75rem; color: var(--green);
-    }
-    .player-head button {
-      background: var(--panel); color: var(--green); border: 1px solid var(--green);
-      padding: 3px 8px; font-size: 0.7rem; cursor: pointer;
-    }
-    .player-box iframe { width: 100%; height: 150px; border: 0; background: #000; }
     .output-wrap {
       background: #010502; border: 1px solid var(--green-dim);
       display: flex; flex-direction: column;
@@ -84,7 +70,7 @@
     }
     #speak-btn.active { background: var(--green); color: #011006; }
     .chat-box {
-      height: 200px; overflow-y: auto; padding: 10px;
+      height: 220px; overflow-y: auto; padding: 10px;
       display: flex; flex-direction: column; gap: 8px; font-size: 0.82rem; white-space: pre-line;
     }
     .msg { line-height: 1.45; word-wrap: break-word; }
@@ -159,27 +145,19 @@
       <div class="status-row"><span>MEMORY</span><span id="status-mem" class="status-ok">● READY</span></div>
     </div>
 
-    <div id="player-box" class="player-box">
-      <div class="player-head">
-        <span id="player-title">PLAYING...</span>
-        <button id="stop-player-btn" type="button">⏹ STOP</button>
-      </div>
-      <iframe id="yt-frame" allow="autoplay; encrypted-media" allowfullscreen></iframe>
-    </div>
-
     <div class="output-wrap">
       <div class="output-bar">
         <span>OUTPUT</span>
         <button id="speak-btn" type="button">🎙 SPEAK</button>
       </div>
       <div class="chat-box" id="chat-box">
-        <div class="msg jarvis">JARVIS: నమస్కారం నరేష్! పాట లేదా హీరో పేరు చెబితే ప్లే చేస్తాను, stop అంటే ఆపుతాను.</div>
+        <div class="msg jarvis">JARVIS: నమస్కారం నరేష్! ఏ పాట లేదా హీరో పేరు చెబితే డైరెక్ట్‌గా యూట్యూబ్‌లో ఓపెన్ చేస్తాను.</div>
       </div>
     </div>
 
     <div class="input-bar">
       <button id="mic-btn" type="button" title="Voice Command">🎤</button>
-      <input type="text" id="user-input" placeholder="Song / Hero name or Stop..." />
+      <input type="text" id="user-input" placeholder="Play NTR songs / Ask JARVIS..." />
       <button id="send-btn" type="button">SEND</button>
     </div>
 
@@ -203,10 +181,6 @@
     const langBtn = document.getElementById("lang-btn");
     const changeKeyBtn = document.getElementById("change-key-btn");
     const clearChatBtn = document.getElementById("clear-chat-btn");
-    const playerBox = document.getElementById("player-box");
-    const playerTitle = document.getElementById("player-title");
-    const stopPlayerBtn = document.getElementById("stop-player-btn");
-    const ytFrame = document.getElementById("yt-frame");
 
     const chatBox = document.getElementById("chat-box");
     const userInput = document.getElementById("user-input");
@@ -338,29 +312,11 @@
       speak(text);
     }
 
-    function playMedia(query) {
-      const q = (query || "").trim();
-      if (!q) return;
-      playerTitle.textContent = `PLAYING: ${q}`;
-      ytFrame.src = `https://www.youtube.com/embed?listType=search&list=${encodeURIComponent(q)}&autoplay=1`;
-      playerBox.classList.add("active");
+    function openYouTubeSearch(query) {
+      const cleanQuery = query.trim();
+      const ytUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(cleanQuery)}`;
+      window.open(ytUrl, "_blank", "noopener");
     }
-
-    function stopMediaAndVoice() {
-      ytFrame.src = "";
-      playerBox.classList.remove("active");
-      playerTitle.textContent = "STOPPED";
-      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-      if (recognition && isListening) {
-        try { recognition.stop(); } catch (e) {}
-      }
-      setListeningUI(false);
-    }
-
-    stopPlayerBtn.addEventListener("click", () => {
-      stopMediaAndVoice();
-      addMessage("jarvis", currentLang === "te" ? `${USER_NAME_TE}, ప్లేబ్యాక్ ఆపేశాను.` : `Stopped playback, ${USER_NAME_EN}.`);
-    });
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     let recognition = null;
@@ -423,7 +379,7 @@
 
     function openAppInstant(cmd, rawText) {
       if (cmd.includes("youtube") || rawText.includes("యూట్యూబ్")) {
-        window.open("https://m.youtube.com", "_blank", "noopener");
+        window.open("https://www.youtube.com/", "_blank", "noopener");
         return currentLang === "te" ? `${USER_NAME_TE}, యూట్యూబ్ ఓపెన్ చేస్తున్నాను!` : `Opening YouTube, ${USER_NAME_EN}!`;
       }
       const apps = {
@@ -495,22 +451,39 @@
       addMessage("user", text);
       userInput.value = "";
 
-      // Stop playback & voice
+      // Stop voice
       if (["stop", "stop song", "stop music", "pause", "ఆపు", "పాట ఆపు"].includes(cmd)) {
-        stopMediaAndVoice();
+        if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+        if (recognition && isListening) {
+          try { recognition.stop(); } catch (e) {}
+        }
+        setListeningUI(false);
         return respond(currentLang === "te" ? `${USER_NAME_TE}, ఆపేశాను.` : `Stopped, ${USER_NAME_EN}.`);
       }
 
-      // Play song or hero songs
-      const playMatch = text.match(/^(?:play|పాట\s*ప్లే\s*చేయి|ప్లే)\s+(.+)$/i);
-      const songsMatch = text.match(/^(.+?)\s+(?:songs?|పాటలు)$/i);
-      const mediaQuery = playMatch ? playMatch[1] : (songsMatch ? `${songsMatch[1]} songs` : null);
-      if (mediaQuery) {
-        playMedia(mediaQuery);
+      // Clean direct YouTube song/hero opener (handles "play ntr songs", "open youtube play ntr songs", "allu arjun songs")
+      if (
+        cmd.includes("play ") ||
+        cmd.includes("song") ||
+        text.includes("ప్లే") ||
+        text.includes("పాట")
+      ) {
+        let query = text
+          .replace(/open\s+youtube/gi, "")
+          .replace(/on\s+youtube/gi, "")
+          .replace(/youtube/gi, "")
+          .replace(/యూట్యూబ్/g, "")
+          .replace(/ఓపెన్/g, "")
+          .replace(/\bplay\b/gi, "")
+          .replace(/ప్లే\s*చేయి|ప్లే/g, "")
+          .trim();
+
+        if (!query) query = "latest telugu songs";
+        openYouTubeSearch(query);
         return respond(
           currentLang === "te"
-            ? `${USER_NAME_TE}, ${mediaQuery} ప్లే చేస్తున్నాను.`
-            : `Playing ${mediaQuery}, ${USER_NAME_EN}.`
+            ? `${USER_NAME_TE}, యూట్యూబ్‌లో ${query} ఓపెన్ చేస్తున్నాను!`
+            : `Opening ${query} in YouTube, ${USER_NAME_EN}!`
         );
       }
 
@@ -569,7 +542,7 @@
         return respond(currentLang === "te" ? `${USER_NAME_TE}, ప్రతిరోజూ కష్టపడండి, విజయం తప్పకుండా వస్తుంది.` : `Keep building, ${USER_NAME_EN}.`);
       }
       if (cmd === "help" || cmd === "skills") {
-        return respond(currentLang === "te" ? `${USER_NAME_TE}, play [song/hero], stop, open youtube, time, date, remember, calculate, battery, timer, joke.` : `${USER_NAME_EN}, play [song/hero], stop, open youtube, time, date, remember, calculate, battery, timer, joke.`);
+        return respond(currentLang === "te" ? `${USER_NAME_TE}, play [song/hero], open youtube, time, date, remember, calculate, battery, timer, joke.` : `${USER_NAME_EN}, play [song/hero], open youtube, time, date, remember, calculate, battery, timer, joke.`);
       }
       respond(await askGemini(text));
     }
