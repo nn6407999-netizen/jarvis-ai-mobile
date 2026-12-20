@@ -15,6 +15,15 @@ const userInput = document.getElementById("user-input");
 const sendBtn = document.getElementById("send-btn");
 const coreRing = document.getElementById("core-ring");
 const coreStatus = document.getElementById("core-status");
+const voiceNameEl = document.getElementById("voice-name");
+
+const emailToEl = document.getElementById("email-to");
+const emailSubjectEl = document.getElementById("email-subject");
+const draftTextEl = document.getElementById("draft-text");
+const copyDraftBtn = document.getElementById("copy-draft-btn");
+const sendEmailBtn = document.getElementById("send-email-btn");
+const pickFileBtn = document.getElementById("pick-file-btn");
+const filePickerEl = document.getElementById("file-picker");
 
 const statusAI = document.getElementById("status-ai");
 const statusNet = document.getElementById("status-net");
@@ -66,7 +75,7 @@ function updateStatus() {
   statusAI.className = GEMINI_API_KEY ? "status-ok" : "status-locked";
   statusNet.textContent = navigator.onLine ? "● ONLINE" : "● OFFLINE";
   statusNet.className = navigator.onLine ? "status-ok" : "status-locked";
-  statusVoice.textContent = ("speechSynthesis" in window) ? "● READY" : "● LOCKED";
+  statusVoice.textContent = ("speechSynthesis" in window) ? "● MALE" : "● LOCKED";
   let notes = [];
   try { notes = JSON.parse(localStorage.getItem("jarvis_notes") || "[]"); } catch (e) {}
   statusMem.textContent = notes.length ? `● ${notes.length} NOTES` : "● EMPTY";
@@ -75,6 +84,34 @@ function updateStatus() {
 if (GEMINI_API_KEY) closeModal();
 syncLangUI();
 updateStatus();
+
+function pickMaleVoice(langPrefix) {
+  const voices = window.speechSynthesis?.getVoices?.() || [];
+  const maleHints = ["male", "ravi", "prabhu", "vallabh", "david", "mark", "rishi", "george", "daniel", "guy"];
+  const femaleHints = ["female", "heera", "shruti", "zira", "samantha", "aria", "google telugu"];
+
+  const langVoices = voices.filter(v => (v.lang || "").toLowerCase().startsWith(langPrefix));
+  const pool = langVoices.length ? langVoices : voices;
+
+  const explicitMale = pool.find(v => {
+    const n = (v.name || "").toLowerCase();
+    return maleHints.some(h => n.includes(h)) && !femaleHints.some(f => n.includes(f));
+  });
+  if (explicitMale) return explicitMale;
+
+  const nonFemale = pool.find(v => {
+    const n = (v.name || "").toLowerCase();
+    return !femaleHints.some(f => n.includes(f));
+  });
+  return nonFemale || pool[0] || null;
+}
+
+if ("speechSynthesis" in window) {
+  window.speechSynthesis.onvoiceschanged = () => {
+    const v = pickMaleVoice(currentLang === "te" ? "te" : "en");
+    if (v && voiceNameEl) voiceNameEl.textContent = `MALE: ${v.name.slice(0, 14)}`;
+  };
+}
 
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 let recognition = null;
@@ -166,22 +203,18 @@ function speak(text) {
   window.speechSynthesis.cancel();
 
   const cleaned = cleanText(text);
-  const spokenText = cleaned.length > 600 ? cleaned.slice(0, 600) : cleaned;
+  const spokenText = cleaned.length > 700 ? cleaned.slice(0, 700) : cleaned;
   const utter = new SpeechSynthesisUtterance(spokenText);
-  const voices = window.speechSynthesis.getVoices() || [];
 
-  if (currentLang === "te") {
-    const teVoice = voices.find(v => (v.lang || "").toLowerCase().startsWith("te"));
-    if (teVoice) utter.voice = teVoice;
-    utter.lang = "te-IN";
-  } else {
-    const enVoice = voices.find(v => (v.lang || "").toLowerCase().startsWith("en"));
-    if (enVoice) utter.voice = enVoice;
-    utter.lang = "en-IN";
+  const langPrefix = currentLang === "te" ? "te" : "en";
+  const maleVoice = pickMaleVoice(langPrefix);
+  if (maleVoice) {
+    utter.voice = maleVoice;
+    if (voiceNameEl) voiceNameEl.textContent = `MALE: ${maleVoice.name.slice(0, 14)}`;
   }
-
-  utter.rate = 1;
-  utter.pitch = 0.95;
+  utter.lang = currentLang === "te" ? "te-IN" : "en-IN";
+  utter.rate = 0.98;
+  utter.pitch = 0.72;
   isSpeaking = true;
 
   utter.onend = () => {
@@ -205,8 +238,8 @@ function greetAndListen() {
   if (hasGreeted) return;
   hasGreeted = true;
   const msg = currentLang === "te"
-    ? `నమస్కారం ${USER_NAME_TE}, సిస్టమ్ ఆన్‌లైన్‌లో ఉంది.`
-    : `Hello ${USER_NAME_EN}, all systems are online.`;
+    ? `నమస్కారం ${USER_NAME_TE}, నేను మీ ఏజెంట్‌ను. ఏదైనా ఓపెన్ చేయమంటే చేస్తాను, ప్రశ్నలకు పూర్తి సమాచారం ఇస్తాను.`
+    : `Hello ${USER_NAME_EN}, I am your agent. Ready to open apps, draft emails, and give detailed answers.`;
   addMessage("jarvis", msg);
   speak(msg);
 }
@@ -229,14 +262,89 @@ document.addEventListener("pointerdown", async () => {
   }
 }, { once: true });
 
+async function copyText(val) {
+  try {
+    await navigator.clipboard.writeText(val);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function launchEmailClient() {
+  const to = encodeURIComponent((emailToEl.value || "").trim());
+  const subject = encodeURIComponent((emailSubjectEl.value || "Message from Naresh").trim());
+  const body = encodeURIComponent((draftTextEl.value || "").trim());
+  window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
+}
+
+copyDraftBtn.addEventListener("click", async () => {
+  const ok = await copyText(draftTextEl.value || "");
+  respond(ok ? `${USER_NAME_TE}, టెక్స్ట్ కాపీ అయింది.` : `${USER_NAME_TE}, కాపీ చేయలేకపోయాను.`);
+});
+
+sendEmailBtn.addEventListener("click", () => {
+  launchEmailClient();
+  respond(`${USER_NAME_TE}, ఈమెయిల్ యాప్ ఓపెన్ చేశాను.`);
+});
+
+pickFileBtn.addEventListener("click", () => filePickerEl.click());
+filePickerEl.addEventListener("change", () => {
+  const f = filePickerEl.files?.[0];
+  if (!f) return;
+  const url = URL.createObjectURL(f);
+  window.open(url, "_blank", "noopener");
+  respond(`${USER_NAME_TE}, ${f.name} ఫైల్ ఓపెన్ చేశాను.`);
+});
+
+function openMobileApp(target) {
+  const t = (target || "").toLowerCase();
+  const isAndroid = /android/i.test(navigator.userAgent);
+
+  const map = {
+    whatsapp: { pkg: "com.whatsapp", web: "https://wa.me/" },
+    youtube: { pkg: "com.google.android.youtube", web: "https://www.youtube.com/" },
+    instagram: { pkg: "com.instagram.android", web: "https://www.instagram.com/" },
+    maps: { pkg: "com.google.android.apps.maps", web: "https://maps.google.com/" },
+    gmail: { pkg: "com.google.android.gm", web: "mailto:" },
+    camera: { pkg: "com.android.camera2", web: "https://www.google.com/" },
+    settings: { pkg: "com.android.settings", web: "https://www.google.com/" },
+    phone: { pkg: "com.android.dialer", web: "tel:" },
+    dialer: { pkg: "com.android.dialer", web: "tel:" },
+    files: { pkg: "com.android.documentsui", web: "https://drive.google.com/" },
+    chrome: { pkg: "com.android.chrome", web: "https://www.google.com/" }
+  };
+
+  for (const key of Object.keys(map)) {
+    if (t.includes(key)) {
+      const { pkg, web } = map[key];
+      if (isAndroid && web.startsWith("https://")) {
+        const fallback = encodeURIComponent(web);
+        window.location.href = `intent://#Intent;package=${pkg};S.browser_fallback_url=${fallback};end`;
+      } else {
+        window.open(web, "_blank", "noopener");
+      }
+      return currentLang === "te" ? `${USER_NAME_TE}, ${key} ఓపెన్ చేస్తున్నాను.` : `Opening ${key}, ${USER_NAME_EN}.`;
+    }
+  }
+  return null;
+}
+
+function openYouTubeDirect(query) {
+  const cleanQuery = (query || "telugu songs").trim();
+  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(cleanQuery)}`;
+  const opened = window.open(url, "_blank", "noopener");
+  if (!opened) window.location.href = url;
+}
+
 langBtn.addEventListener("click", () => {
   currentLang = currentLang === "te" ? "en" : "te";
   try { localStorage.setItem("jarvis_lang", currentLang); } catch (e) {}
   syncLangUI();
   respond(
     currentLang === "te"
-      ? `నమస్కారం ${USER_NAME_TE}, ఇప్పుడు నేను తెలుగులో మాట్లాడుతాను.`
-      : `Hello ${USER_NAME_EN}, switched to English voice mode.`
+      ? `నమస్కారం ${USER_NAME_TE}, ఇప్పుడు నేను తెలుగు మేల్ వాయిస్‌లో మాట్లాడుతాను.`
+      : `Hello ${USER_NAME_EN}, switched to English male voice mode.`
   );
 });
 
@@ -259,37 +367,6 @@ skipApiBtn.addEventListener("click", () => {
 changeKeyBtn.addEventListener("click", () => { apiKeyInput.value = GEMINI_API_KEY; openModal(); });
 clearChatBtn.addEventListener("click", () => { chatBox.innerHTML = ""; });
 
-function openYouTubeDirect(query) {
-  const cleanQuery = (query || "telugu songs").trim();
-  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(cleanQuery)}`;
-  const opened = window.open(url, "_blank", "noopener");
-  if (!opened) {
-    window.location.href = url;
-  }
-}
-
-function openAppInstant(cmd, rawText) {
-  if (cmd.includes("youtube") || rawText.includes("యూట్యూబ్")) {
-    openYouTubeDirect("telugu songs");
-    return currentLang === "te" ? `${USER_NAME_TE}, యూట్యూబ్‌లో తెలుగు పాటలు ఓపెన్ చేస్తున్నాను.` : `Opening YouTube Telugu songs, ${USER_NAME_EN}.`;
-  }
-  const apps = {
-    whatsapp: "https://wa.me/",
-    instagram: "https://www.instagram.com/",
-    maps: "https://maps.google.com/",
-    phone: "tel:",
-    dialer: "tel:",
-    gmail: "mailto:"
-  };
-  for (const k in apps) {
-    if (cmd.includes(k)) {
-      window.open(apps[k], "_blank", "noopener");
-      return currentLang === "te" ? `${USER_NAME_TE}, ${k} ఓపెన్ చేస్తున్నాను.` : `Opening ${k}, ${USER_NAME_EN}.`;
-    }
-  }
-  return null;
-}
-
 async function askGemini(prompt) {
   if (!GEMINI_API_KEY) {
     return currentLang === "te"
@@ -298,21 +375,14 @@ async function askGemini(prompt) {
   }
   try {
     coreStatus.textContent = currentLang === "te" ? "ఆలోచిస్తున్నాను..." : "THINKING...";
-    const pLower = prompt.toLowerCase();
-    const wantsDetailed = ["explain", "detail", "elaborate", "full", "guide", "tutorial"].some(w => pLower.includes(w))
-      || prompt.includes("వివరించు") || prompt.includes("వివరంగా") || prompt.includes("పూర్తిగా");
 
     const noMarkdownRule = currentLang === "te"
       ? " ఎటువంటి స్టార్, హ్యాష్, లేదా డ్యాష్ సింబల్స్ వాడకుండా సాదా తెలుగు టెక్స్ట్ మరియు నంబర్లతో మాత్రమే సమాధానం ఇవ్వు. "
       : " Use plain text and numbers only. Do not use stars, hashes, or horizontal dashes. ";
 
-    const instruction = wantsDetailed
-      ? (currentLang === "te"
-          ? `నీవు జార్విస్ AI. యూజర్ పేరు ${USER_NAME_TE}. ఎప్పుడూ సర్/మేడమ్ అని పిలవకు, '${USER_NAME_TE}' అని మాత్రమే పిలువు.${noMarkdownRule}వివరంగా తెలుగులో వివరించు: `
-          : `You are JARVIS. User is ${USER_NAME_EN}. Never say sir/madam.${noMarkdownRule}Explain thoroughly: `)
-      : (currentLang === "te"
-          ? `నీవు జార్విస్ AI. యూజర్ పేరు ${USER_NAME_TE}. ఎప్పుడూ సర్/మేడమ్ అని పిలవకు, '${USER_NAME_TE}' అని మాత్రమే పిలువు.${noMarkdownRule}స్పష్టమైన తెలుగులో సమాధానం ఇవ్వు: `
-          : `You are JARVIS. User is ${USER_NAME_EN}. Never say sir/madam.${noMarkdownRule}Reply clearly: `);
+    const instruction = currentLang === "te"
+      ? `నీవు ${USER_NAME_TE} యొక్క వ్యక్తిగత AI ఏజెంట్ జార్విస్. ఎప్పుడూ సర్/మేడమ్ అని పిలవకు, '${USER_NAME_TE}' అని మాత్రమే పిలువు.${noMarkdownRule}ప్రతి ప్రశ్నకు పూర్తి వివరాలు, ముఖ్య అంశాలు, దశలు మరియు ఉదాహరణలతో వివరంగా సమాధానం ఇవ్వు: `
+      : `You are ${USER_NAME_EN}'s personal AI agent JARVIS. Never say sir/madam; always address him as ${USER_NAME_EN}.${noMarkdownRule}Give thorough, detailed answers with key points, steps, and examples: `;
 
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
@@ -321,7 +391,7 @@ async function askGemini(prompt) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: `${instruction}${prompt}` }] }],
-          generationConfig: { maxOutputTokens: wantsDetailed ? 1400 : 350, temperature: 0.7 }
+          generationConfig: { maxOutputTokens: 1800, temperature: 0.7 }
         })
       }
     );
@@ -349,6 +419,35 @@ async function handleCommand(raw) {
     return respond(currentLang === "te" ? `${USER_NAME_TE}, ఆపేశాను.` : `Stopped, ${USER_NAME_EN}.`);
   }
 
+  // Type / write text into draft box & copy
+  const typeMatch = text.match(/^(?:type|write|టైప్\s*చేయి|రాయి)\s+(.+)$/i);
+  if (typeMatch) {
+    const content = typeMatch[1].trim();
+    draftTextEl.value = content;
+    await copyText(content);
+    return respond(currentLang === "te" ? `${USER_NAME_TE}, డ్రాఫ్ట్‌లో టైప్ చేసి కాపీ చేశాను.` : `Typed and copied to draft, ${USER_NAME_EN}.`);
+  }
+
+  // Email composition & send
+  if (cmd.includes("email") || cmd.includes("mail") || text.includes("మెయిల్") || text.includes("ఈమెయిల్")) {
+    const toMatch = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+    if (toMatch) emailToEl.value = toMatch[0];
+    const bodyMatch = text.match(/(?:body|message|saying|అని)\s+(.+)$/i);
+    if (bodyMatch) draftTextEl.value = bodyMatch[1].trim();
+    if (cmd.includes("send") || text.includes("పంపు") || text.includes("సెండ్")) {
+      launchEmailClient();
+      return respond(currentLang === "te" ? `${USER_NAME_TE}, ఈమెయిల్ రెడీ చేసి ఓపెన్ చేశాను.` : `Prepared and opened email, ${USER_NAME_EN}.`);
+    }
+    return respond(currentLang === "te" ? `${USER_NAME_TE}, ఈమెయిల్ ఫీల్డ్స్ అప్‌డేట్ చేశాను.` : `Updated email fields, ${USER_NAME_EN}.`);
+  }
+
+  // File picker
+  if (cmd.includes("open file") || cmd.includes("files") || text.includes("ఫైల్")) {
+    filePickerEl.click();
+    return respond(currentLang === "te" ? `${USER_NAME_TE}, ఫైల్ సెలెక్టర్ ఓపెన్ చేశాను.` : `Opening file picker, ${USER_NAME_EN}.`);
+  }
+
+  // Direct YouTube songs/hero
   const isMediaRequest =
     (cmd.includes("youtube") && (cmd.includes("play") || cmd.includes("song") || cmd.includes("songs"))) ||
     cmd.startsWith("play ") ||
@@ -367,25 +466,20 @@ async function handleCommand(raw) {
       .replace(/\bplay\b/gi, "")
       .replace(/ప్లే\s*చేయి|ప్లే/g, "")
       .trim();
-
     if (!query) query = "telugu songs";
     openYouTubeDirect(query);
-    return respond(
-      currentLang === "te"
-        ? `${USER_NAME_TE}, యూట్యూబ్‌లో ${query} ఓపెన్ చేస్తున్నాను.`
-        : `Opening ${query} in YouTube, ${USER_NAME_EN}.`
-    );
+    return respond(currentLang === "te" ? `${USER_NAME_TE}, యూట్యూబ్‌లో ${query} ఓపెన్ చేస్తున్నాను.` : `Opening ${query} in YouTube, ${USER_NAME_EN}.`);
+  }
+
+  // Any app open command
+  if (cmd.startsWith("open ") || text.includes("ఓపెన్")) {
+    const resApp = openMobileApp(text);
+    if (resApp) return respond(resApp);
   }
 
   if (["hi", "hello", "hlo", "hey", "నమస్కారం", "హలో", "హాయ్"].includes(cmd)) {
     return respond(currentLang === "te" ? `నమస్కారం ${USER_NAME_TE}! చెప్పండి, ఏం చేయమంటారు?` : `Hello ${USER_NAME_EN}! How can I help?`);
   }
-
-  if ((cmd.includes("open") || text.includes("ఓపెన్")) && ["youtube", "యూట్యూబ్", "whatsapp", "instagram", "maps", "phone", "dialer", "gmail"].some(k => cmd.includes(k) || text.includes(k))) {
-    const r = openAppInstant(cmd, text);
-    if (r) return respond(r);
-  }
-
   if (cmd.includes("time") || text.includes("సమయం")) {
     return respond(currentLang === "te" ? `${USER_NAME_TE}, ఇప్పుడు సమయం ${new Date().toLocaleTimeString("te-IN")}.` : `${USER_NAME_EN}, current time is ${new Date().toLocaleTimeString("en-IN")}.`);
   }
@@ -432,8 +526,9 @@ async function handleCommand(raw) {
     return respond(currentLang === "te" ? `${USER_NAME_TE}, ప్రతిరోజూ కష్టపడండి, విజయం తప్పకుండా వస్తుంది.` : `Keep building, ${USER_NAME_EN}.`);
   }
   if (cmd === "help" || cmd === "skills") {
-    return respond(currentLang === "te" ? `${USER_NAME_TE}, play [song/hero], open youtube, time, date, remember, calculate, battery, timer, joke.` : `${USER_NAME_EN}, play [song/hero], open youtube, time, date, remember, calculate, battery, timer, joke.`);
+    return respond(currentLang === "te" ? `${USER_NAME_TE}, open [app], open file, type [text], email [addr] send, play [song], time, date, remember, calculate, battery, timer.` : `${USER_NAME_EN}, open [app], open file, type [text], email [addr] send, play [song], time, date, remember, calculate, battery, timer.`);
   }
+
   respond(await askGemini(text));
 }
 
