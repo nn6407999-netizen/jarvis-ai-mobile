@@ -43,15 +43,14 @@ function hasTeluguScript(text) {
 
 function resolveReplyLang(prompt) {
   if (hasTeluguScript(prompt)) return "te";
-  const asciiOnlyMathOrEn = /^[0-9+\-*/÷×=().?!,\sA-Za-z]+$/.test((prompt || "").trim());
-  if (asciiOnlyMathOrEn && currentLang === "en") return "en";
-  if (/^[0-9+\-*/÷×=().?!,\s]+$/.test((prompt || "").trim())) return currentLang;
-  if (/[A-Za-z]{3,}/.test(prompt || "") && !hasTeluguScript(prompt)) return "en";
+  const trimmed = (prompt || "").trim();
+  if (/^[0-9+\-*/÷×^=().?!,\s]+$/.test(trimmed)) return currentLang;
+  if (/[A-Za-z]{2,}/.test(trimmed) && !hasTeluguScript(trimmed)) return "en";
   return currentLang;
 }
 
 function isMathQuery(prompt) {
-  return /[0-9]\s*[+\-*/÷×^=]|[÷×]|calculate|solve|equation|fraction|percentage|లెక్క|గణితం|సమాధానం/i.test(prompt || "");
+  return /[0-9]\s*[+\-*/÷×^=]|[÷×^]|calculate|solve|equation|fraction|percentage|లెక్క|గణితం|సమాధానం/i.test(prompt || "");
 }
 
 function normalizeMathExpression(expr) {
@@ -59,8 +58,71 @@ function normalizeMathExpression(expr) {
     .replace(/÷/g, "/")
     .replace(/×/g, "*")
     .replace(/=\s*\??$/g, "")
-    .replace(/[+\-*/]\s*$/g, "")
+    .replace(/[+\-*/^]\s*$/g, "")
     .trim();
+}
+
+function gcd(a, b) {
+  let x = Math.abs(Math.round(a));
+  let y = Math.abs(Math.round(b));
+  while (y !== 0) {
+    const t = y;
+    y = x % y;
+    x = t;
+  }
+  return x || 1;
+}
+
+function toFractionString(value, maxDen = 100000) {
+  if (!Number.isFinite(value)) return null;
+  if (Number.isInteger(value)) return `${value}`;
+  const sign = value < 0 ? -1 : 1;
+  const absVal = Math.abs(value);
+
+  let h1 = 1, h2 = 0, k1 = 0, k2 = 1;
+  let b = absVal;
+  for (let i = 0; i < 40; i++) {
+    const a = Math.floor(b);
+    const h = a * h1 + h2;
+    const k = a * k1 + k2;
+    if (k > maxDen) break;
+    h2 = h1; h1 = h;
+    k2 = k1; k1 = k;
+    const diff = b - a;
+    if (diff < 1e-12) break;
+    b = 1 / diff;
+  }
+  if (k1 <= 1 || Math.abs(sign * (h1 / k1) - value) > 1e-9) return null;
+  const g = gcd(h1, k1);
+  return `${sign * (h1 / g)}/${k1 / g}`;
+}
+
+function evaluateMathSafe(rawPrompt) {
+  const cleaned = normalizeMathExpression(rawPrompt);
+  const candidateMatch = cleaned.match(/[0-9()+\-*/^.\s]+/);
+  if (!candidateMatch) return null;
+
+  let expr = candidateMatch[0].replace(/\s+/g, "");
+  if (!/[0-9]/.test(expr) || !/[+\-*/^]/.test(expr)) return null;
+  if (!/^[0-9()+\-*/^.]+$/.test(expr)) return null;
+
+  const jsExpr = expr.replace(/\^/g, "**");
+  try {
+    const value = Function(`"use strict"; return (${jsExpr});`)();
+    if (typeof value !== "number" || !Number.isFinite(value)) return null;
+    const rounded = Number(value.toFixed(6));
+    const fraction = toFractionString(value);
+    const hasTrailingOp = /[+\-*/÷×^]\s*=?\s*\??$/.test((rawPrompt || "").trim());
+    return {
+      expression: expr,
+      hasTrailingOp,
+      decimal: Number.isInteger(rounded) ? `${rounded}` : `${rounded}`,
+      exact: Number.isInteger(value) ? `${value}` : value.toFixed(8).replace(/0+$/, "").replace(/\.$/, ""),
+      fraction
+    };
+  } catch {
+    return null;
+  }
 }
 
 function cleanText(text) {
@@ -398,7 +460,18 @@ clearChatBtn.addEventListener("click", () => { chatBox.innerHTML = ""; });
 
 async function askGemini(prompt) {
   const replyLang = resolveReplyLang(prompt);
+  const mathCalc = isMathQuery(prompt) ? evaluateMathSafe(prompt) : null;
+
   if (!GEMINI_API_KEY) {
+    if (mathCalc) {
+      const fracText = mathCalc.fraction ? ` (${mathCalc.fraction})` : "";
+      return {
+        text: replyLang === "te"
+          ? `${USER_NAME_TE}, ${mathCalc.expression} సమాధానం ${mathCalc.decimal}${fracText}.`
+          : `${USER_NAME_EN}, answer for ${mathCalc.expression} is ${mathCalc.decimal}${fracText}.`,
+        lang: replyLang
+      };
+    }
     return {
       text: replyLang === "te"
         ? `${USER_NAME_TE}, దయచేసి CHANGE API KEY ద్వారా మీ Gemini API key ఇవ్వండి.`
@@ -410,8 +483,6 @@ async function askGemini(prompt) {
     coreStatus.textContent = replyLang === "te" ? "ఆలోచిస్తున్నాను..." : "THINKING...";
     const pLower = prompt.toLowerCase();
     const wantsCode = pLower.includes("code") || pLower.includes("script") || pLower.includes("create") || prompt.includes("కోడ్");
-    const mathMode = isMathQuery(prompt);
-    const cleanedExpr = normalizeMathExpression(prompt);
 
     const noMarkdownRule = wantsCode
       ? " Put code inside fenced code blocks (```language ... ```). Outside code blocks, do not use stars, hashes, or dashes. "
@@ -419,15 +490,15 @@ async function askGemini(prompt) {
           ? " ఎటువంటి స్టార్, హ్యాష్, లేదా డ్యాష్ సింబల్స్ వాడకుండా సాదా తెలుగు టెక్స్ట్ మరియు అంకెలతో మాత్రమే సమాధానం ఇవ్వు. "
           : " Use plain text and numbers only. Do not use stars, hashes, or horizontal dashes. ");
 
-    const mathRule = mathMode
+    const verifiedMathNote = mathCalc
       ? (replyLang === "te"
-          ? ` గణిత నియమం: అసంపూర్ణ చిహ్నం (ఉదాహరణకు చివర ×= ఉంటే) గురించి స్పష్టంగా చెప్పి, '${cleanedExpr}' ను BODMAS ప్రకారం ప్రతి దశలో కచ్చితంగా లెక్కించు. తుది భిన్నం మరియు దశాంశ విలువను ప్రతిసారి సరిచూసి తప్పులేకుండా రాయి. `
-          : ` Math rule: Note any trailing incomplete operator (like trailing ×=), evaluate '${cleanedExpr}' strictly by BODMAS/PEMDAS step by step, and verify the exact fraction and repeating decimal before writing the final answer. `)
+          ? ` VERIFIED_MATH: Expression=${mathCalc.expression}, IncompleteTrailingOperator=${mathCalc.hasTrailingOp}, ExactDecimal=${mathCalc.exact}, Rounded=${mathCalc.decimal}, Fraction=${mathCalc.fraction || "N/A"}. చివరి సమాధానం తప్పనిసరిగా ఈ VERIFIED_MATH విలువతోనే ఉండాలి. `
+          : ` VERIFIED_MATH: Expression=${mathCalc.expression}, IncompleteTrailingOperator=${mathCalc.hasTrailingOp}, ExactDecimal=${mathCalc.exact}, Rounded=${mathCalc.decimal}, Fraction=${mathCalc.fraction || "N/A"}. Final answer MUST match VERIFIED_MATH exactly. `)
       : "";
 
     const instruction = replyLang === "te"
-      ? `నీవు ${USER_NAME_TE} యొక్క వ్యక్తిగత AI ఏజెంట్ జార్విస్. ఎప్పుడూ సర్/మేడమ్ అని పిలవకు, '${USER_NAME_TE}' అని మాత్రమే పిలువు. తప్పనిసరిగా పూర్తిగా తెలుగులో మాత్రమే సమాధానం ఇవ్వు.${noMarkdownRule}${mathRule}ప్రతి ప్రశ్నకు స్పష్టమైన దశలు మరియు ఉదాహరణలతో సమాధానం ఇవ్వు: `
-      : `You are ${USER_NAME_EN}'s personal AI agent JARVIS. Never say sir/madam. Reply strictly in English.${noMarkdownRule}${mathRule}Give clear step-by-step answers with examples: `;
+      ? `నీవు ${USER_NAME_TE} యొక్క వ్యక్తిగత AI ఏజెంట్ జార్విస్. ఎప్పుడూ సర్/మేడమ్ అని పిలవకు, '${USER_NAME_TE}' అని మాత్రమే పిలువు. తప్పనిసరిగా పూర్తిగా తెలుగులో మాత్రమే సమాధానం ఇవ్వు.${noMarkdownRule}${verifiedMathNote}ప్రతి ప్రశ్నకు స్పష్టమైన దశలు మరియు ఉదాహరణలతో సమాధానం ఇవ్వు: `
+      : `You are ${USER_NAME_EN}'s personal AI agent JARVIS. Never say sir/madam. Reply strictly in English.${noMarkdownRule}${verifiedMathNote}Give clear step-by-step answers with examples: `;
 
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
@@ -436,7 +507,7 @@ async function askGemini(prompt) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: `${instruction}${prompt}` }] }],
-          generationConfig: { maxOutputTokens: 4096, temperature: mathMode ? 0.2 : 0.7 }
+          generationConfig: { maxOutputTokens: 4096, temperature: mathCalc ? 0.1 : 0.7 }
         })
       }
     );
@@ -532,11 +603,12 @@ async function handleCommand(raw) {
     return respond(notes.length ? notes.join("; ") : (replyLang === "te" ? "మెమరీ ఖాళీగా ఉంది." : "Memory is empty."), replyLang);
   }
   if (cmd.startsWith("calculate ")) {
-    try {
-      const expr = normalizeMathExpression(cmd.replace("calculate ", "")).replace(/[^0-9+\-*/(). ]/g, "");
-      const ans = Function(`"use strict"; return (${expr})`)();
-      return respond(replyLang === "te" ? `${USER_NAME_TE}, సమాధానం ${ans}.` : `${USER_NAME_EN}, answer is ${ans}.`, replyLang);
-    } catch { return respond("Invalid math expression.", replyLang); }
+    const calc = evaluateMathSafe(cmd.replace("calculate ", ""));
+    if (calc) {
+      const fracText = calc.fraction ? ` (${calc.fraction})` : "";
+      return respond(replyLang === "te" ? `${USER_NAME_TE}, సమాధానం ${calc.decimal}${fracText}.` : `${USER_NAME_EN}, answer is ${calc.decimal}${fracText}.`, replyLang);
+    }
+    return respond("Invalid math expression.", replyLang);
   }
   if (cmd.startsWith("search ")) {
     window.open(`https://www.google.com/search?q=${encodeURIComponent(text.slice(7).trim())}`, "_blank", "noopener");
