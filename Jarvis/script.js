@@ -29,9 +29,6 @@ try { currentLang = localStorage.getItem("jarvis_lang") || "te"; } catch (e) {}
 let GEMINI_API_KEY = "";
 try { GEMINI_API_KEY = localStorage.getItem("jarvis_api_key") || ""; } catch (e) {}
 
-let YOUTUBE_API_KEY = "";
-try { YOUTUBE_API_KEY = localStorage.getItem("jarvis_yt_api_key") || ""; } catch (e) {}
-
 let isListening = false;
 let isSpeaking = false;
 let autoListenEnabled = true;
@@ -39,7 +36,6 @@ let hasGreeted = false;
 let restartTimer = null;
 let lastDraftText = "";
 let lastEmailTo = "";
-let awaitingYouTubeQuery = false;
 
 function hasTeluguScript(text) {
   return /[\u0C00-\u0C7F]/.test(text || "");
@@ -429,38 +425,11 @@ function openMobileApp(target) {
   return null;
 }
 
-async function openYouTubeDirect(query) {
-  const cleanQuery = (query || "").trim();
-  if (!cleanQuery) {
-    const homeUrl = "https://www.youtube.com/";
-    const opened = window.open(homeUrl, "_blank", "noopener");
-    if (!opened) window.location.href = homeUrl;
-    return { mode: "home", title: "YouTube" };
-  }
-
-  // If YouTube Data API key is configured, fetch first video and open watch URL directly
-  if (YOUTUBE_API_KEY) {
-    try {
-      const apiUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=1&q=${encodeURIComponent(cleanQuery)}&key=${encodeURIComponent(YOUTUBE_API_KEY)}`;
-      const res = await fetch(apiUrl);
-      const data = await res.json();
-      const firstItem = data?.items?.[0];
-      const videoId = firstItem?.id?.videoId;
-      if (videoId) {
-        const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&autoplay=1`;
-        const opened = window.open(watchUrl, "_blank", "noopener");
-        if (!opened) window.location.href = watchUrl;
-        return { mode: "video", title: firstItem?.snippet?.title || cleanQuery };
-      }
-    } catch (e) {
-      // Fallback to search results below
-    }
-  }
-
-  const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(cleanQuery)}`;
-  const opened = window.open(searchUrl, "_blank", "noopener");
-  if (!opened) window.location.href = searchUrl;
-  return { mode: "search", title: cleanQuery };
+function openYouTubeDirect(query) {
+  const cleanQuery = (query || "telugu songs").trim();
+  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(cleanQuery)}`;
+  const opened = window.open(url, "_blank", "noopener");
+  if (!opened) window.location.href = url;
 }
 
 langBtn.addEventListener("click", () => {
@@ -561,80 +530,11 @@ async function handleCommand(raw) {
   addMessage("user", text);
   userInput.value = "";
 
-  // Save YouTube Data API key quickly via command: ytkey AIza...
-  if (cmd.startsWith("ytkey ")) {
-    const key = text.slice(6).trim();
-    YOUTUBE_API_KEY = key;
-    try { localStorage.setItem("jarvis_yt_api_key", key); } catch {}
-    return respond(
-      replyLang === "te"
-        ? `${USER_NAME_TE}, యూట్యూబ్ API కీ సేవ్ చేశాను. ఇకపై నేరుగా మొదటి వీడియో ప్లే అవుతుంది.`
-        : `YouTube API key saved, ${USER_NAME_EN}. I will now open the first matching video directly.`,
-      replyLang
-    );
-  }
-
   if (["stop", "stop song", "stop music", "pause", "ఆపు", "పాట ఆపు"].includes(cmd)) {
-    awaitingYouTubeQuery = false;
     isSpeaking = false;
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     stopAutoListen();
     return respond(replyLang === "te" ? `${USER_NAME_TE}, ఆపేశాను.` : `Stopped, ${USER_NAME_EN}.`, replyLang);
-  }
-
-  // Step 2: After "open youtube", next spoken/typed query plays first video (or opens search fallback)
-  if (awaitingYouTubeQuery) {
-    awaitingYouTubeQuery = false;
-    const query = text.replace(/^(?:play|search|open|ప్లే|సెర్చ్|ఓపెన్)\s+/i, "").trim() || text;
-    const ytRes = await openYouTubeDirect(query);
-    return respond(
-      replyLang === "te"
-        ? (ytRes.mode === "video"
-            ? `${USER_NAME_TE}, ${ytRes.title} వీడియోను నేరుగా ప్లే చేస్తున్నాను.`
-            : `${USER_NAME_TE}, యూట్యూబ్‌లో ${ytRes.title} సెర్చ్ ఓపెన్ చేస్తున్నాను.`)
-        : (ytRes.mode === "video"
-            ? `Playing ${ytRes.title} directly on YouTube, ${USER_NAME_EN}.`
-            : `Opening YouTube search for ${ytRes.title}, ${USER_NAME_EN}.`),
-      replyLang
-    );
-  }
-
-  // Step 1: "open youtube" alone
-  if (cmd === "open youtube" || cmd === "youtube" || text === "యూట్యూబ్ ఓపెన్" || text === "ఓపెన్ యూట్యూబ్") {
-    awaitingYouTubeQuery = true;
-    await openYouTubeDirect("");
-    return respond(
-      replyLang === "te"
-        ? `${USER_NAME_TE}, యూట్యూబ్ ఓపెన్ చేశాను. ఏ వీడియో లేదా పాట ప్లే చేయాలి?`
-        : `YouTube opened, ${USER_NAME_EN}. Which video or song should I play?`,
-      replyLang
-    );
-  }
-
-  // One-shot YouTube song/video play
-  const isMediaRequest =
-    (cmd.includes("youtube") && (cmd.includes("play") || cmd.includes("search") || cmd.includes("song") || cmd.includes("songs") || cmd.includes("video"))) ||
-    cmd.startsWith("play ") || cmd.endsWith(" songs") || cmd.endsWith(" song") ||
-    text.includes("పాటలు") || text.includes("ప్లే చేయి");
-
-  if (isMediaRequest) {
-    awaitingYouTubeQuery = false;
-    const query = text
-      .replace(/open\s+youtube/gi, "").replace(/on\s+youtube/gi, "")
-      .replace(/youtube/gi, "").replace(/యూట్యూబ్/g, "").replace(/ఓపెన్/g, "")
-      .replace(/\b(play|search|video)\b/gi, "").replace(/ప్లే\s*చేయి|ప్లే|సెర్చ్/g, "").trim() || "telugu songs";
-
-    const ytRes = await openYouTubeDirect(query);
-    return respond(
-      replyLang === "te"
-        ? (ytRes.mode === "video"
-            ? `${USER_NAME_TE}, ${ytRes.title} వీడియోను నేరుగా ప్లే చేస్తున్నాను.`
-            : `${USER_NAME_TE}, యూట్యూబ్‌లో ${ytRes.title} సెర్చ్ ఓపెన్ చేస్తున్నాను.`)
-        : (ytRes.mode === "video"
-            ? `Playing ${ytRes.title} directly on YouTube, ${USER_NAME_EN}.`
-            : `Opening YouTube search for ${ytRes.title}, ${USER_NAME_EN}.`),
-      replyLang
-    );
   }
 
   const typeMatch = text.match(/^(?:type|write|టైప్\s*చేయి|రాయి)\s+(.+)$/i);
@@ -659,6 +559,21 @@ async function handleCommand(raw) {
   if (cmd.includes("open file") || cmd.includes("files") || text.includes("ఫైల్")) {
     filePickerEl.click();
     return respond(replyLang === "te" ? `${USER_NAME_TE}, ఫైల్ సెలెక్టర్ ఓపెన్ చేశాను.` : `Opening file picker, ${USER_NAME_EN}.`, replyLang);
+  }
+
+  const isMediaRequest =
+    (cmd.includes("youtube") && (cmd.includes("play") || cmd.includes("song") || cmd.includes("songs"))) ||
+    cmd.startsWith("play ") || cmd.endsWith(" songs") || cmd.endsWith(" song") ||
+    text.includes("పాటలు") || text.includes("ప్లే చేయి");
+
+  if (isMediaRequest) {
+    let query = text
+      .replace(/open\s+youtube/gi, "").replace(/on\s+youtube/gi, "")
+      .replace(/youtube/gi, "").replace(/యూట్యూబ్/g, "").replace(/ఓపెన్/g, "")
+      .replace(/\bplay\b/gi, "").replace(/ప్లే\s*చేయి|ప్లే/g, "").trim();
+    if (!query) query = "telugu songs";
+    openYouTubeDirect(query);
+    return respond(replyLang === "te" ? `${USER_NAME_TE}, యూట్యూబ్‌లో ${query} ఓపెన్ చేస్తున్నాను.` : `Opening ${query} in YouTube, ${USER_NAME_EN}.`, replyLang);
   }
 
   if (cmd.startsWith("open ") || text.includes("ఓపెన్")) {
@@ -716,7 +631,7 @@ async function handleCommand(raw) {
     return respond(replyLang === "te" ? `${USER_NAME_TE}, ప్రతిరోజూ కష్టపడండి, విజయం తప్పకుండా వస్తుంది.` : `Keep building, ${USER_NAME_EN}.`, replyLang);
   }
   if (cmd === "help" || cmd === "skills") {
-    return respond(replyLang === "te" ? `${USER_NAME_TE}, ytkey [key], open youtube, play [song], open [app], open file, type [text], email [addr] send, time, date, remember, calculate, battery, timer.` : `${USER_NAME_EN}, ytkey [key], open youtube, play [song], open [app], open file, type [text], email [addr] send, time, date, remember, calculate, battery, timer.`, replyLang);
+    return respond(replyLang === "te" ? `${USER_NAME_TE}, open [app], open file, type [text], email [addr] send, play [song], time, date, remember, calculate, battery, timer.` : `${USER_NAME_EN}, open [app], open file, type [text], email [addr] send, play [song], time, date, remember, calculate, battery, timer.`, replyLang);
   }
 
   const aiResult = await askGemini(text);
